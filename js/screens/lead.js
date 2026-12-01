@@ -5,6 +5,9 @@ import { esc, icon, scoreChip, brandTags, STATUS, pageHeader, toast, confirmBox,
 import { telLink, waLink, mailLink, webLink, noteContact, setStatus, updateLead, logEvent } from '../leadactions.js';
 import { sendToDesk, DESK_URL } from '../handoff.js';
 import { cleanX, cleanTelegram } from '../quickadd.js';
+import { auditLink } from '../audit.js';
+import { buildAuditPdf, sharePdf } from '../pdf.js';
+import { pitchConfig } from '../brands.js';
 
 const EVENT_LABEL = { found: 'Found', contacts_found: 'Contacts found', new_instagram: 'Instagram found', new_website: 'Website found',
   website_down: 'Website down', rating_changed: 'Rating changed', reviews_up: 'More reviews', status_changed: 'Map listing changed',
@@ -16,7 +19,7 @@ export async function renderLead(ctx, { id }, view, alive) {
   const [rows, events, audits, outs] = await Promise.all([
     rest(`v_leads?id=eq.${enc(id)}&select=*`),
     rest(`lead_events?lead_id=eq.${enc(id)}&select=type,detail,created_at&order=created_at.desc&limit=40`),
-    rest(`audits?lead_id=eq.${enc(id)}&select=sent_via,sent_at,open_count,first_opened_at,last_opened_at,data&order=created_at.desc&limit=1`).catch(() => []),
+    rest(`audits?lead_id=eq.${enc(id)}&select=token,created_at,sent_via,sent_at,open_count,first_opened_at,last_opened_at,data&order=created_at.desc&limit=1`).catch(() => []),
     rest(`outreach?lead_id=eq.${enc(id)}&select=id,state,current_step,next_step_at,wa_pending_step,email_to,wa_to,email_ok,replied_at,replied_via,reply_snippet,created_at,steps&order=created_at.desc&limit=1`).catch(() => []),
   ]);
   if (!alive()) return;
@@ -130,6 +133,16 @@ export async function renderLead(ctx, { id }, view, alive) {
   });
   const au = view.querySelector('[data-audit]');
   if (au) au.onclick = () => ctx.go('audit', { id: l.id });
+  const ap = view.querySelector('[data-audit-pdf]');
+  if (ap) ap.onclick = async () => {
+    ap.disabled = true; ap.textContent = 'Making PDF…';
+    try {
+      const file = await buildAuditPdf(audits[0].data, await pitchConfig());
+      const r = await sharePdf(file, `Online presence audit for ${audits[0].data.name}`, file.name);
+      if (r === 'downloaded') toast('Audit PDF downloaded');
+    } catch (e) { toast('Could not make the PDF: ' + e.message); }
+    ap.disabled = false; ap.innerHTML = `${icon('file')}PDF`;
+  };
   view.querySelector('[data-dnc]').onclick = async () => {
     const off = l.status === 'do_not_contact';
     const ok = await confirmBox(off
@@ -188,14 +201,24 @@ function outreachCard(l, o) {
 function auditCard(l, a) {
   const fits = l.segment === 'medical' || l.segment === 'web3' || l.brand === 'studio' || l.brand === 'both';
   if (!fits || l.status === 'do_not_contact') return '';
-  let line = 'A short, personal report on their website and social media. Sent as a link they can open.';
-  if (a?.sent_at) {
-    line = `Sent ${timeAgo(a.sent_at)} by ${(a.sent_via || []).join(' and ')} · score ${a.data?.score ?? "?"}/10 · `
-      + (a.open_count ? `opened ${a.open_count} ${a.open_count === 1 ? 'time' : 'times'}, last ${timeAgo(a.last_opened_at)}` : 'not opened yet');
+  if (!a) {
+    return `<section class="card audit-status">
+      <div><strong>Online audit</strong><span class="muted small">A short, personal report on their website and social media. Sent as a link they can open.</span></div>
+      <button class="btn btn-small btn-primary" data-audit>${icon('audit')}Make audit</button>
+    </section>`;
   }
-  return `<section class="card audit-status">
-    <div><strong>Online audit</strong><span class="muted small">${esc(line)}</span></div>
-    <button class="btn btn-small ${a?.sent_at ? '' : 'btn-primary'}" data-audit>${icon('audit')}${a?.sent_at ? 'Open' : 'Make audit'}</button>
+  const line = a.sent_at
+    ? `Score ${a.data?.score ?? '?'}/10 · sent ${timeAgo(a.sent_at)} by ${(a.sent_via || []).join(' and ')} · `
+      + (a.open_count ? `opened ${a.open_count} ${a.open_count === 1 ? 'time' : 'times'}, last ${timeAgo(a.last_opened_at)}` : 'not opened yet')
+    : `Score ${a.data?.score ?? '?'}/10 · prepared ${timeAgo(a.created_at)}, not sent yet`;
+  return `<section class="card audit-box">
+    <div class="o-head"><strong>Online audit</strong><span class="o-state">${(a.data?.findings || []).length} problems found</span></div>
+    <p class="muted small">${esc(line)}</p>
+    <div class="three">
+      <a class="btn btn-outline btn-small" href="${esc(auditLink(a.token))}&preview=1" target="_blank" rel="noopener">${icon('eye')}View</a>
+      <button class="btn btn-outline btn-small" data-audit-pdf>${icon('file')}PDF</button>
+      <button class="btn btn-ghost btn-small" data-audit>${icon('audit')}Edit</button>
+    </div>
   </section>`;
 }
 

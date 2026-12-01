@@ -329,3 +329,8 @@ textarea { resize: vertical; line-height: 1.45; }
 .kind-tender .alert-ic { background: #E6ECFF; color: #1F3373; }
 .kind-audit .alert-ic { background: #ECEAF5; color: #2C2B6E; }
 .tabbar .tab span { font-size: 11px; }
+.audit-box .o-head { display: flex; justify-content: space-between; align-items: baseline; }
+.audit-box .o-state { font-size: 13px; font-weight: 600; color: #2C2B6E; }
+.three { display: flex; gap: 8px; margin-top: 10px; }
+.three .btn { flex: 1; }
+.action-bar .two .btn { flex: 1; }

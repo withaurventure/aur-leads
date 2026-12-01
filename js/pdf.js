@@ -185,6 +185,117 @@ export async function buildPitchPdf(pitch) {
   return new File([blob], `${b.name.replace(/\s+/g, '-')}-Proposal-${slug}.pdf`, { type: 'application/pdf' });
 }
 
+/* ---------- online presence audit (AUR Studio) ----------
+   audit = the saved audit data: { name, category, city, score, findings[{title,detail,fix}], positives[], plan[], checked_on } */
+export async function buildAuditPdf(audit, cfg) {
+  const { jsPDF, fonts } = await loadLib();
+  const B = BRANDS.studio, b = cfg.studio;
+  const PRIMARY = rgb(B.primary), DARK = rgb(B.dark), SOFT = rgb(B.soft);
+  const INK = [33, 37, 52], SLATE = [86, 94, 116], WARN = [180, 83, 42], GOOD = [30, 122, 85];
+  const W = 210, L = 18, R = 192, BOTTOM = 268;
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  for (const [w, data] of Object.entries(fonts)) { pdf.addFileToVFS(`M-${w}.ttf`, data); pdf.addFont(`M-${w}.ttf`, 'M', w.toLowerCase()); }
+  const font = (w, size, color = INK) => { pdf.setFont('M', w); pdf.setFontSize(size); pdf.setTextColor(...color); };
+  const lh = (size) => size * 0.42;
+  let y = 0;
+  const band = () => { pdf.setFillColor(...PRIMARY); pdf.rect(0, 0, W, 5, 'F'); };
+  const footer = () => {
+    const fy = 284;
+    pdf.setDrawColor(225, 228, 236); pdf.setLineWidth(0.3); pdf.line(L, fy - 6, R, fy - 6);
+    font('semibold', 9, DARK); pdf.text(b.name, L, fy);
+    const contact = [b.whatsapp && `WhatsApp ${b.whatsapp}`, b.email, b.handle].filter(Boolean).join('   ·   ');
+    font('regular', 8.5, SLATE); pdf.text(contact, R, fy, { align: 'right' });
+  };
+  const need = (h) => { if (y + h > BOTTOM) { footer(); pdf.addPage(); y = 20; band(); } };
+  const heading = (t) => { need(16); y += 4; font('bold', 9, PRIMARY); pdf.text(t.toUpperCase(), L, y, { charSpace: 0.6 }); y += 2.5; pdf.setDrawColor(...PRIMARY); pdf.setLineWidth(0.5); pdf.line(L, y, L + 14, y); y += 6; };
+  const when = new Date(audit.checked_on || Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+
+  /* header */
+  band(); y = 16;
+  let logoH = 0;
+  try {
+    const logo = await loadImage(B.logo);
+    const box = 30, ratio = logo.w / logo.h;
+    const w = ratio >= 1 ? box : box * ratio, h = ratio >= 1 ? box / ratio : box;
+    pdf.addImage(logo.dataUrl, 'JPEG', L - 2, y - 4, w, h); logoH = h;
+  } catch { /* optional */ }
+  font('bold', 9, PRIMARY); pdf.text('ONLINE PRESENCE AUDIT', R, y + 2, { align: 'right', charSpace: 0.8 });
+  font('regular', 9, SLATE); pdf.text(`Checked on ${when}`, R, y + 7.5, { align: 'right' });
+  y = Math.max(y + logoH, y + 24) + 6;
+
+  /* title + score */
+  const titleW = R - L - 40;
+  font('bold', 20, DARK);
+  const tl = pdf.splitTextToSize(audit.name, titleW);
+  const top = y;
+  tl.slice(0, 2).forEach((l) => { pdf.text(l, L, y); y += 8.5; });
+  font('regular', 10, SLATE); pdf.text([audit.category, audit.city].filter(Boolean).join(' · '), L, y); y += 6;
+  const cx = R - 15, cy = top + 4;
+  pdf.setFillColor(...DARK); pdf.circle(cx, cy, 14, 'F');
+  font('bold', 20, [255, 255, 255]); pdf.text(String(audit.score), cx, cy + 2, { align: 'center' });
+  font('regular', 7.5, [220, 220, 235]); pdf.text('out of 10', cx, cy + 7, { align: 'center' });
+  y = Math.max(y, top + 22) + 2;
+  const verdict = audit.score <= 4 ? 'There is a lot of room to grow. The fixes below are simple and quick to see results from.'
+    : audit.score <= 6 ? 'A good start, with a few clear gaps that are costing you enquiries.'
+    : 'Your basics are in decent shape. A few improvements would set you apart locally.';
+  font('regular', 10.5, INK); pdf.splitTextToSize(verdict, R - L).forEach((l) => { pdf.text(l, L, y); y += lh(10.5); });
+
+  /* findings */
+  heading('What is holding you back');
+  (audit.findings || []).forEach((f, i) => {
+    const tw = R - L - 14;
+    font('regular', 9.5);
+    const d = pdf.splitTextToSize(f.detail || '', tw);
+    const fx = f.fix ? pdf.splitTextToSize(`What we would do: ${f.fix}`, tw - 6) : [];
+    const h = 8.5 + d.length * lh(9.5) + (fx.length ? fx.length * lh(9) + 1.5 : 0);   // box = content height
+    need(h);
+    pdf.setDrawColor(227, 225, 239); pdf.setLineWidth(0.3); pdf.roundedRect(L, y - 4.5, R - L, h, 3, 3, 'S');
+    pdf.setFillColor(251, 237, 230); pdf.circle(L + 6, y - 0.5, 3.6, 'F');
+    font('bold', 9.5, WARN); pdf.text(String(i + 1), L + 6, y + 0.8, { align: 'center' });
+    font('semibold', 11, DARK); pdf.text(f.title, L + 12, y);
+    y += 5.5;
+    font('regular', 9.5, SLATE); d.forEach((l) => { pdf.text(l, L + 12, y); y += lh(9.5); });
+    if (fx.length) {
+      y += 1.5;
+      pdf.setFillColor(...SOFT); pdf.roundedRect(L + 12, y - 3.6, tw - 2, fx.length * lh(9) + 2.6, 1.5, 1.5, 'F');
+      font('semibold', 9, PRIMARY); fx.forEach((l) => { pdf.text(l, L + 14, y); y += lh(9); });
+    }
+    y += 7;
+  });
+
+  /* what's working */
+  if ((audit.positives || []).length) {
+    heading('What is already working');
+    audit.positives.forEach((p) => { need(6); pdf.setFillColor(...GOOD); pdf.circle(L + 1.5, y - 1.2, 1.2, 'F'); font('regular', 10, INK); pdf.text(p, L + 6, y); y += 6; });
+  }
+
+  /* plan: on the web page only; in the PDF each problem already says what we would do */
+  if (false && (audit.plan || []).length) {
+    heading(`Your first 30 days with ${b.name}`);
+    audit.plan.forEach((p, i) => {
+      need(8);
+      pdf.setFillColor(...PRIMARY); pdf.roundedRect(L, y - 4.2, 6, 6, 1.2, 1.2, 'F');
+      font('bold', 9, [255, 255, 255]); pdf.text(String(i + 1), L + 3, y, { align: 'center' });
+      font('semibold', 10.5, INK);
+      pdf.splitTextToSize(p, R - L - 10).forEach((l) => { pdf.text(l, L + 9, y); y += lh(10.5); });
+      y += 3;
+    });
+  }
+
+  /* next step */
+  heading('Next step');
+  const cta = [b.whatsapp && `WhatsApp ${b.whatsapp}`, b.email && `email ${b.email}`].filter(Boolean).join(' or ');
+  font('regular', 10, INK);
+  pdf.splitTextToSize(`A 10-minute call is enough to plan these fixes, with no obligation. Reach us on ${cta}.`, R - L).forEach((l) => { need(5); pdf.text(l, L, y); y += lh(10); });
+  y += 3;
+  font('regular', 8.5, SLATE); need(5);
+  pdf.text(`Prepared by ${cfg.sender}, ${b.name}, from public information about ${audit.name}.`, L, y);
+  footer();
+
+  const slug = String(audit.name).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'lead';
+  return new File([pdf.output('blob')], `AUR-Studio-Audit-${slug}.pdf`, { type: 'application/pdf' });
+}
+
 /* ---------- share / download ---------- */
 // Opens Android's share sheet with the PDF attached. Pick WhatsApp or Gmail there.
 export async function sharePdf(file, text, title) {

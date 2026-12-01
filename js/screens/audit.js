@@ -5,6 +5,7 @@ import { esc, icon, pageHeader, toast, loading } from '../ui.js';
 import { pitchConfig } from '../brands.js';
 import { buildAudit, allFindings, MANUAL, auditLink, whatsappText, emailContent, prefsFor, newToken } from '../audit.js';
 import { waLink } from '../leadactions.js';
+import { buildAuditPdf, sharePdf } from '../pdf.js';
 
 const saved = new Map();   // per lead: the last saved version of the audit (reused while nothing changes)
 
@@ -67,6 +68,7 @@ export async function renderAudit(ctx, { id }, view, alive) {
         <div class="two">
           <button class="btn btn-outline" data-email ${lead.email && a.findings.length ? '' : 'disabled'}>${icon('mail')}${lead.email ? 'Send by email' : 'No email'}</button>
           <button class="btn btn-ghost" data-preview ${a.findings.length ? '' : 'disabled'}>${icon('eye')}Preview</button>
+          <button class="btn btn-ghost" data-pdf ${a.findings.length ? '' : 'disabled'}>${icon('file')}PDF</button>
         </div>
       </div>`;
     bind();
@@ -127,6 +129,16 @@ export async function renderAudit(ctx, { id }, view, alive) {
       }
     };
 
+    const pdfBtn = view.querySelector('[data-pdf]');
+    if (pdfBtn) pdfBtn.onclick = async () => {
+      pdfBtn.disabled = true;
+      try {
+        const file = await buildAuditPdf(current(), cfg);
+        const r = await sharePdf(file, `Online presence audit for ${lead.name}`, file.name);
+        if (r === 'downloaded') toast('Audit PDF downloaded');
+      } catch (e) { toast('Could not make the PDF: ' + e.message); }
+      pdfBtn.disabled = false;
+    };
     const prev = view.querySelector('[data-preview]');
     if (prev) prev.onclick = async () => {
       const a = current();
