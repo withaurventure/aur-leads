@@ -27,6 +27,8 @@ const recentlyUnlocked = () => { try { return Date.now() - Number(sessionStorage
 
 const view = document.getElementById('view');
 let stack = [{ screen: 'home', params: {} }];
+const NAV_KEY = 'aur-leads-nav';
+const saveNav = () => { try { sessionStorage.setItem(NAV_KEY, JSON.stringify({ stack, state })); } catch { /* ignore */ } };
 let renderId = 0;
 
 // App-wide state shared by screens (filters survive moving between screens)
@@ -67,6 +69,7 @@ window.addEventListener('popstate', () => {
 async function render() {
   const id = ++renderId;
   const { screen, params } = stack[stack.length - 1];
+  saveNav();
   const tab = TABS.includes(screen) ? screen : ({ lead: 'leads', pitch: 'leads', audit: 'leads', outreach: 'leads', alerts: 'home', merged: 'review', excluded: 'review', settings: 'home' }[screen] || 'home');
   document.querySelectorAll('.tab').forEach((t) => (t.dataset.tab === tab ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')));
   view.scrollTop = 0;
@@ -157,6 +160,15 @@ async function start() {
   // opened from a phone alert?
   const open = new URLSearchParams(location.search).get('open');
   if (open) { history.replaceState({ depth: 1 }, '', location.pathname); openTarget(ctx, open); return; }
+  // a refresh: come back to the same screen, filters and back-history
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(NAV_KEY) || 'null');
+    if (saved?.stack?.length && saved.stack.every((s) => SCREENS[s.screen])) {
+      stack = saved.stack;
+      Object.assign(state, saved.state || {});
+      for (let i = 2; i <= stack.length; i++) history.pushState({ depth: i }, '');
+    }
+  } catch { /* start fresh */ }
   render();
 }
 

@@ -45,9 +45,13 @@ export async function renderLead(ctx, { id }, view, alive) {
       <div>
         <h1>${esc(l.name)}</h1>
         <p class="muted">${icon('pin', 'inline')}${esc([l.category, l.address || l.city].filter(Boolean).join(' · '))}</p>
-        <div class="tags">${brandTags(l.brand)}${l.status === 'do_not_contact' ? '<span class="tag tag-danger">Do not contact</span>' : ''}</div>
+        <div class="tags">${brandTags(l.brand)}${l.status === 'do_not_contact' ? '<span class="tag tag-danger">Do not contact</span>' : ''}${l.later_reason ? '<span class="tag tag-later">Future prospect</span>' : ''}</div>
       </div>
     </div>
+    ${l.status === 'new' ? `<div class="later-bar ${l.later_reason ? 'is-later' : ''}">
+      <span>${l.later_reason ? `<strong>Saved for later.</strong> ${esc(l.later_reason)}` : 'On your list to work on now.'}</span>
+      <button class="btn btn-small ${l.later_reason ? 'btn-primary' : 'btn-ghost'}" data-later="${l.later_reason ? 'now' : 'later'}">${l.later_reason ? 'Work on it now' : 'Save for later'}</button>
+    </div>` : ''}
 
     ${reasons.length ? `<section class="card">
       <h2>Why ${l.score ?? '–'}/10</h2>
@@ -131,6 +135,11 @@ export async function renderLead(ctx, { id }, view, alive) {
     window.open(`https://wa.me/${o.wa_to}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
     act('record_send', { p_id: o.id, p_step: o.wa_pending_step, p_channel: 'whatsapp', p_ok: true }, 'Follow-up sent');
   });
+  const lt = view.querySelector('[data-later]');
+  if (lt) lt.onclick = async () => {
+    try { await rpc('set_later', { p_id: l.id, p_later: lt.dataset.later === 'later' }); toast(lt.dataset.later === 'later' ? 'Saved for later' : 'Moved to your list'); ctx.rerender(); }
+    catch (e) { toast('Could not save: ' + e.message); }
+  };
   const au = view.querySelector('[data-audit]');
   if (au) au.onclick = () => ctx.go('audit', { id: l.id });
   const ap = view.querySelector('[data-audit-pdf]');

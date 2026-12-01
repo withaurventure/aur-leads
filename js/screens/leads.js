@@ -4,7 +4,7 @@ import { esc, icon, num, scoreChip, brandTags, statusTag, loading, emptyBox } fr
 import { openQuickAdd } from '../quickadd.js';
 
 const PAGE = 40;
-const COLS = 'id,name,category,city,tier,score,brand,segment,status,phone,whatsapp,email,website,instagram,x_handle,telegram,linkedin,next_followup_at,has_mobile,chain_reason';
+const COLS = 'id,name,category,city,tier,score,brand,segment,status,phone,whatsapp,email,website,instagram,x_handle,telegram,linkedin,next_followup_at,has_mobile,chain_reason,later_reason';
 let cities = null;
 let categories = null;
 
@@ -14,6 +14,8 @@ export function buildQuery(f, offset = 0) {
   // Default: only leads worth your time that you have NOT contacted yet (contacted ones live in the Contacted tab)
   if (!f.showAll) p.push('reachable=is.true', 'chain=is.false');
   if (!f.showAll && !f.due) p.push('status=eq.new');
+  // Future prospects (big or already well-marketed) are kept aside unless you ask for them
+  if (!f.showAll) p.push(f.later ? 'later_reason=not.is.null' : 'later_reason=is.null');
   if (f.ready) p.push('has_mobile=is.true', 'status=eq.new', 'score=gte.6');
   if (f.mobile) p.push('has_mobile=is.true');
   if (f.email) p.push('email=not.is.null');
@@ -73,6 +75,7 @@ export async function renderLeads(ctx, _p, view, alive) {
       ${chip('web3', 'Web3', f.web3)}
       ${chip('due', 'Follow-up due', f.due)}
       ${f.newToday ? chip('today', 'Found today', true) : ''}
+      ${chip('later', 'Future prospects', f.later)}
       ${chip('all', 'Show all leads', f.showAll)}
     </div>
     <div class="list-tools">
@@ -99,7 +102,7 @@ export async function renderLeads(ctx, _p, view, alive) {
     rows = append ? rows.concat(res.rows) : res.rows;
     view.querySelector('#total').textContent = f.showAll
       ? `${num(res.total)} ${res.total === 1 ? 'lead' : 'leads'} (all)`
-      : `${num(res.total)} not contacted yet`;
+      : f.later ? `${num(res.total)} future prospects` : `${num(res.total)} to work on now`;
     const box = view.querySelector('#rows');
     box.innerHTML = rows.length ? rows.map(row).join('') : emptyBox('No leads match. Try removing a filter.');
     const more = view.querySelector('#more');
@@ -126,6 +129,7 @@ export async function renderLeads(ctx, _p, view, alive) {
       if (k === 'nosite') f.noSite = !f.noSite;
       if (k === 'week') f.week = !f.week;
       if (k === 'all') f.showAll = !f.showAll;
+      if (k === 'later') f.later = !f.later;
       if (k === 'today') f.newToday = false;
       reload();
     };
@@ -150,7 +154,7 @@ function row(l) {
     <span class="row-main">
       <strong>${esc(l.name)}</strong>
       <span class="muted small">${esc([l.category, l.city].filter(Boolean).join(' · '))}${contacts.length ? ' · ' + esc(contacts.join(' · ')) : ' · no contact yet'}</span>
-      <span class="tags">${brandTags(l.brand, true)}${statusTag(l.status)}${l.chain_reason ? `<span class="tag tag-muted">${esc(l.chain_reason)}</span>` : ''}</span>
+      <span class="tags">${brandTags(l.brand, true)}${statusTag(l.status)}${l.chain_reason ? `<span class="tag tag-muted">${esc(l.chain_reason)}</span>` : ''}${l.later_reason ? `<span class="tag tag-later">Later: ${esc(l.later_reason)}</span>` : ''}</span>
     </span>
     ${icon('right', 'chev')}
   </button>`;

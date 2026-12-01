@@ -15,7 +15,7 @@ export async function renderHome(ctx, _p, view, alive) {
   const week = new Date(Date.now() - 7 * 864e5).toISOString();
   const [s, hot, due, replies, waq] = await Promise.all([
     rpc('app_summary', { p_brand: state.brand }),
-    rest(`v_leads?select=${COLS}&kind=eq.prospect&status=eq.new&score=gte.8&chain=is.false&or=(phone.not.is.null,whatsapp.not.is.null)${b}&order=tier.asc.nullslast,score.desc.nullslast,first_seen_at.desc&limit=5`),
+    rest(`v_leads?select=${COLS}&kind=eq.prospect&status=eq.new&score=gte.8&chain=is.false&later_reason=is.null&or=(phone.not.is.null,whatsapp.not.is.null)${b}&order=tier.asc.nullslast,score.desc.nullslast,first_seen_at.desc&limit=5`),
     rest(`v_leads?select=${COLS}&kind=eq.prospect&next_followup_at=lte.${new Date().toISOString()}&status=not.in.(won,lost,do_not_contact)${b}&order=next_followup_at.asc&limit=5`),
     rest(`v_outreach?state=eq.replied&replied_at=gte.${week}&order=replied_at.desc&limit=5`).catch(() => []),
     rest(`v_outreach?state=eq.active&wa_pending_step=not.is.null&order=next_step_at.asc&limit=10`).catch(() => []),

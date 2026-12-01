@@ -334,3 +334,7 @@ textarea { resize: vertical; line-height: 1.45; }
 .three { display: flex; gap: 8px; margin-top: 10px; }
 .three .btn { flex: 1; }
 .action-bar .two .btn { flex: 1; }
+.tag-later { color: #6B5200; background: #FFF1C7; }
+.later-bar { display: flex; align-items: center; gap: 10px; justify-content: space-between; background: #F1F5F3; border-radius: 12px; padding: 10px 12px; margin: 10px 0 4px; font-size: 13px; }
+.later-bar.is-later { background: #FFF8E1; }
+.later-bar .btn { flex-shrink: 0; }
