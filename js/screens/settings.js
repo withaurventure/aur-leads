@@ -1,113 +1,102 @@
-// Settings: pitch details per brand (services, contacts, sender), lock, account, about.
-import { rpc, currentEmail } from '../api.js';
-import { esc, icon, pageHeader, toast, confirmBox, loading } from '../ui.js';
-import { pitchConfig, savePitchConfig } from '../brands.js';
+// Settings home: your account, agent health at a glance, search, and one row per settings page.
+import { rpc, rest, currentEmail } from '../api.js';
+import { esc, icon, toast, confirmBox, loading } from '../ui.js';
+import { pitchConfig } from '../brands.js';
 import { runLock, bioAvailable, bioEnabled, enableBio, disableBio } from '../security/lock.js';
 import { DESK_URL } from '../handoff.js';
-import { pushState, enablePush, disablePush, sendTestAlert } from '../push.js';
+import { pushState } from '../push.js';
+import { healthParts } from './settings-health.js';
 
-export const APP_VERSION = '1.0';
+export const APP_VERSION = '1.4';
 
 export async function renderSettings(ctx, _p, view, alive) {
-  view.innerHTML = pageHeader('Settings') + loading();
-  const [cfg, canBio, bioOn] = await Promise.all([pitchConfig(true), bioAvailable(), bioEnabled()]);
+  view.innerHTML = `<header class="page-head"><button class="icon-btn" data-back aria-label="Back">${icon('back')}</button><div class="page-head-text"><h1>Settings</h1></div></header>${loading()}`;
+  const [cfg, canBio, bioOn, health, unread, push, finding, prefs] = await Promise.all([
+    pitchConfig(true), bioAvailable(), bioEnabled(),
+    rpc('agent_health').catch(() => null),
+    rest('notifications?select=id&read_at=is.null&dismissed_at=is.null', { count: true }).then((r) => r.total).catch(() => 0),
+    pushState().catch(() => 'unsupported'),
+    rpc('search_overview').catch(() => null),
+    rpc('get_alert_prefs').catch(() => ({})),
+  ]);
   if (!alive()) return;
 
-  const brandBlock = (key, title) => {
-    const b = cfg[key];
-    return `<section class="card">
-      <h2>${esc(title)} pitch</h2>
-      <label class="field">Name on the PDF<input data-k="${key}.name" value="${esc(b.name)}"></label>
-      <label class="field">Tagline<input data-k="${key}.tagline" value="${esc(b.tagline)}" placeholder="Optional"></label>
-      <label class="field">WhatsApp<input data-k="${key}.whatsapp" type="tel" inputmode="tel" value="${esc(b.whatsapp)}"></label>
-      <label class="field">Email<input data-k="${key}.email" type="email" inputmode="email" value="${esc(b.email)}" placeholder="${key === 'printing' ? 'Add when the printing email is ready' : ''}"></label>
-      <label class="field">Social handle<input data-k="${key}.handle" value="${esc(b.handle)}" placeholder="Optional, e.g. @withaurstudio"></label>
-      <label class="field">Services <small class="muted">one per line: Title | short description</small>
-        <textarea data-k="${key}.services" rows="6">${esc(b.services.join('\n'))}</textarea>
-      </label>
-    </section>`;
-  };
+  const parts = health ? healthParts(health) : [];
+  const bad = parts.filter((p) => p.state === 'bad');
+  const warn = parts.filter((p) => p.state === 'warn');
+  const running = parts.filter((p) => p.state === 'ok').length;
+  const dot = bad.length ? 'bad' : warn.length ? 'warn' : 'ok';
+  const healthLine = !health ? 'Could not check the agent. Run step 16 in Supabase.'
+    : bad.length ? `${bad[0].name}: ${bad[0].short}` : warn.length ? `${warn[0].name}: ${warn[0].short}` : 'Everything is running.';
 
-  const ps = await pushState().catch(() => 'unsupported');
-  if (!alive()) return;
-  const pushText = { on: 'On for this phone. Replies, audit opens, WhatsApp follow-ups, good tenders, a 9 am summary and problems will reach you, even when the app is closed. Quiet from 10 pm to 7:30 am.',
-    off: 'Get replies, audit opens, WhatsApp follow-ups, good tenders, a 9 am summary and problems as phone notifications, even when the app is closed.',
-    blocked: 'Notifications are blocked for this site. In Chrome: tap the lock icon next to the address → Permissions → Notifications → Allow, then come back.',
-    unsupported: 'This browser cannot show app notifications. Open AUR Leads in Chrome on Android and add it to the home screen.' }[ps];
+  const o = cfg.outreach || {};
+  const hours = (o.send_hours_ist || [9, 19]).map((h) => hourLabel(h)).join(' to ');
+  const cities = (finding?.cities || []).filter((c) => c.active > 0);
+  const types = (finding?.categories || []).filter((c) => c.active > 0);
+  const q = prefs?.quiet || {};
+  const initials = String(cfg.sender || 'AUR').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+
+  const row = (go, ic, label, sub, badge = '', tone = '') => `
+    <button class="set-row" data-go="${go}" data-search="${esc((label + ' ' + sub).toLowerCase())}">
+      <span class="set-ic">${icon(ic)}</span>
+      <span class="set-text"><strong>${esc(label)}</strong><small>${esc(sub)}</small></span>
+      ${badge ? `<span class="pill ${tone}">${esc(badge)}</span>` : ''}${icon('right', 'chev')}</button>`;
+  const group = (title, rows) => `<section class="set-group" data-group><h2>${esc(title)}</h2><div class="set-card">${rows.join('')}</div></section>`;
+
   view.innerHTML = `
-    ${pageHeader('Settings')}
-    <section class="card">
-      <h2>Phone alerts</h2>
-      <p class="small">${esc(pushText)}</p>
-      ${ps === 'on' ? `<div class="two"><button class="btn btn-outline" data-push-test>${icon('bell')}Send a test</button><button class="btn btn-ghost" data-push-off>Turn off</button></div>`
-        : ps === 'off' ? `<button class="btn btn-primary btn-block" data-push-on>${icon('bell')}Turn on phone alerts</button>` : ''}
-      <button class="list-btn" data-alerts-list>${icon('bell')}<span>See all alerts</span>${icon('right', 'chev')}</button>
-    </section>
-    <form id="pitch-form" novalidate>
-      <section class="card">
-        <h2>Pitch sender</h2>
-        <label class="field">Your name on pitches<input data-k="sender" value="${esc(cfg.sender)}"></label>
-        <label class="field">Daily goal: new leads to message<input data-k="dailyGoal" type="number" inputmode="numeric" min="1" max="60" value="${esc(cfg.dailyGoal)}"></label>
-      </section>
-      <section class="card">
-        <h2>Starter offers</h2>
-        <p class="muted small">A small first job that is easy to say yes to. It goes into first messages and the audit page. No price: you agree the cost in the conversation.</p>
-        <label class="field">AUR Studio offer name<input data-k="studio.starter.name" value="${esc(cfg.studio.starter?.name || '')}" placeholder="e.g. Online Kickstart"></label>
-        <label class="field">What it covers<textarea data-k="studio.starter.includes" rows="3">${esc(cfg.studio.starter?.includes || '')}</textarea></label>
-        <label class="field">AUR Printing Studio offer name<input data-k="printing.starter.name" value="${esc(cfg.printing.starter?.name || '')}" placeholder="e.g. First-order offer"></label>
-        <label class="field">What it covers<textarea data-k="printing.starter.includes" rows="3">${esc(cfg.printing.starter?.includes || '')}</textarea></label>
-        <p class="muted small">Leave a name empty to stop offering it.</p>
-      </section>
-      ${brandBlock('studio', 'AUR Studio')}
-      ${brandBlock('printing', 'AUR Printing Studio')}
-      <button class="btn btn-primary btn-block" type="submit">Save pitch settings</button>
-    </form>
+    <header class="page-head"><button class="icon-btn" data-back aria-label="Back">${icon('back')}</button>
+      <div class="page-head-text"><h1>Settings</h1></div>
+      <button class="icon-btn bell" data-go="alerts" aria-label="Notifications${unread ? `, ${unread} unread` : ''}">${icon('bell')}${unread ? `<span class="bell-count">${unread > 9 ? '9+' : unread}</span>` : ''}</button></header>
 
-    <section class="card">
-      <h2>Privacy &amp; security</h2>
-      <button class="list-btn" data-pin>${icon('lock')}<span>Change PIN</span>${icon('right', 'chev')}</button>
-      ${canBio ? `<label class="switch-row">${icon('finger')}<span>Unlock with fingerprint</span><input type="checkbox" role="switch" data-bio ${bioOn ? 'checked' : ''}></label>` : ''}
-      <p class="muted small">The app locks itself after 1 minute in the background.</p>
+    <section class="me-card">
+      <div class="me-top"><span class="avatar" aria-hidden="true">${esc(initials)}</span>
+        <div><strong>${esc(cfg.sender || 'You')}</strong><small>${esc(currentEmail())}</small></div></div>
+      <button class="health-strip" data-go="set-health">
+        <span class="hdot ${dot}" aria-hidden="true"></span>
+        <span><strong>${health ? `Agent health: ${running} of ${parts.length} running.` : 'Agent health'}</strong> ${esc(healthLine)}</span>${icon('right', 'chev')}</button>
     </section>
 
-    <section class="card">
-      <h2>Agent</h2>
-      <button class="list-btn" data-rescore>${icon('refresh')}<span>Re-score all leads now</span>${icon('right', 'chev')}</button>
-      <a class="list-btn" href="https://supabase.com/dashboard/project/vtbosonrqfwhzlnjdrrh" target="_blank" rel="noopener">${icon('globe')}<span>Open Supabase dashboard</span>${icon('right', 'chev')}</a>
-      <a class="list-btn" href="${DESK_URL}">${icon('desk')}<span>Open AUR Desk</span>${icon('right', 'chev')}</a>
-    </section>
+    <label class="search set-search">${icon('search')}<span class="sr-only">Search settings</span>
+      <input id="set-q" type="search" placeholder="Search settings, e.g. quiet hours" autocomplete="off"></label>
 
-    <section class="card">
-      <h2>Account</h2>
-      <p class="small">Signed in as <strong>${esc(currentEmail())}</strong></p>
-      <button class="btn btn-ghost btn-block danger-text" data-signout>${icon('out')}Sign out</button>
-    </section>
-    <p class="attribution">AUR Leads ${APP_VERSION} · an AUR Ventures tool<br>Map data © OpenStreetMap contributors · Powered by Geoapify</p>`;
+    ${group('Selling', [
+      row('set-outreach', 'share', 'Outreach & offers', `Daily goal ${cfg.dailyGoal} · follow-ups ${(cfg.followupDays || []).length ? 'day ' + cfg.followupDays.join(', ') : 'off'} · ${hours} · starter offers`),
+      row('set-brands', 'edit', 'Brands & pitch', 'AUR Studio, AUR Printing Studio: services, contacts, taglines, sender'),
+    ])}
+    ${group('Finding leads', [
+      row('set-finding', 'map', 'Where and what to look for', finding ? `${cities.length} cities · ${types.length} types of business on${(finding.suggestions || []).length ? ' · suggestions' : ''}` : 'Cities, types of business, schedule', (finding?.suggestions || []).length ? String(finding.suggestions.length) : '', 'warn'),
+    ])}
+    ${group('Alerts', [
+      row('set-alerts', 'bell', 'Alert settings', `Phone alerts ${push === 'on' ? 'on' : 'off'} · quiet ${q.on === false ? 'off' : `${timeLabel(q.from || '22:00')} to ${timeLabel(q.to || '07:30')}`}`, push === 'on' ? 'On' : 'Off', push === 'on' ? 'ok' : ''),
+      row('alerts', 'bell', 'Notification centre', unread ? `${unread} unread` : 'All read', unread ? String(unread) : '', 'bad'),
+    ])}
+    ${group('System', [
+      row('set-health', 'pulse', 'Connections & health', 'Database, lead search, website reader, Gmail, tenders, Web3, phone alerts', bad.length ? `${bad.length} issue${bad.length === 1 ? '' : 's'}` : warn.length ? 'Check' : 'OK', bad.length ? 'bad' : warn.length ? 'warn' : 'ok'),
+      row('set-data', 'download', 'Data & display', 'Export leads as CSV · re-score · larger text'),
+    ])}
 
-  view.querySelector('#pitch-form').onsubmit = async (e) => {
-    e.preventDefault();
-    const next = structuredClone(cfg);
-    view.querySelectorAll('[data-k]').forEach((el) => {
-      const [a, b, c] = el.dataset.k.split('.');
-      const v = el.value.trim();
-      if (!b) next[a] = a === 'dailyGoal' ? Math.max(1, Math.min(60, Number(v) || 10)) : v;
-      else if (c) { next[a][b] = next[a][b] || {}; next[a][b][c] = v; }
-      else next[a][b] = b === 'services' ? v.split('\n').map((s) => s.trim()).filter(Boolean) : v;
+    <section class="set-group" data-group><h2>Privacy &amp; security</h2><div class="set-card">
+      <button class="set-row" data-pin data-search="change pin lock security"><span class="set-ic">${icon('lock')}</span><span class="set-text"><strong>Change PIN</strong><small>The app locks after 5 minutes in the background</small></span>${icon('right', 'chev')}</button>
+      ${canBio ? `<label class="set-row" data-search="fingerprint unlock"><span class="set-ic">${icon('finger')}</span><span class="set-text"><strong>Unlock with fingerprint</strong><small>Instead of typing your PIN</small></span><input type="checkbox" role="switch" data-bio ${bioOn ? 'checked' : ''}></label>` : ''}
+      <a class="set-row" href="${DESK_URL}" data-search="aur desk clients"><span class="set-ic">${icon('desk')}</span><span class="set-text"><strong>Open AUR Desk</strong><small>Your clients, quotes and payments</small></span>${icon('right', 'chev')}</a>
+      <a class="set-row" href="https://supabase.com/dashboard/project/vtbosonrqfwhzlnjdrrh" target="_blank" rel="noopener" data-search="supabase dashboard"><span class="set-ic">${icon('globe')}</span><span class="set-text"><strong>Open Supabase dashboard</strong><small>Secrets, logs and SQL</small></span>${icon('right', 'chev')}</a>
+      <button class="set-row danger" data-signout data-search="sign out log out"><span class="set-ic">${icon('out')}</span><span class="set-text"><strong>Sign out</strong><small>Your leads stay safe in Supabase</small></span></button>
+    </div></section>
+    <p class="empty" id="set-none" hidden>No setting matches.</p>
+    <p class="attribution">AUR Leads ${APP_VERSION} · by AUR Venture<br>Map data © OpenStreetMap contributors · Powered by Geoapify</p>`;
+
+  view.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => ctx.go(b.dataset.go); });
+  const si = view.querySelector('#set-q');
+  si.oninput = () => {
+    const t = si.value.trim().toLowerCase();
+    let any = false;
+    view.querySelectorAll('[data-group]').forEach((g) => {
+      let shown = 0;
+      g.querySelectorAll('[data-search]').forEach((r) => { const ok = !t || r.dataset.search.includes(t); r.hidden = !ok; if (ok) shown++; });
+      g.hidden = !shown; if (shown) any = true;
     });
-    if (!next.studio.services.length || !next.printing.services.length) { toast('Keep at least one service for each brand'); return; }
-    try { await savePitchConfig(next); toast('Pitch settings saved'); } catch (err) { toast(err.message); }
+    view.querySelector('#set-none').hidden = any;
   };
-  const on = view.querySelector('[data-push-on]');
-  if (on) on.onclick = async () => {
-    on.disabled = true; on.textContent = 'Turning on…';
-    try { await enablePush(); await sendTestAlert(); toast('Alerts are on. A test is on its way.'); ctx.rerender(); }
-    catch (e) { toast(e.message); on.disabled = false; on.textContent = 'Turn on phone alerts'; }
-  };
-  const off = view.querySelector('[data-push-off]');
-  if (off) off.onclick = async () => { await disablePush(); toast('Phone alerts turned off'); ctx.rerender(); };
-  const test = view.querySelector('[data-push-test]');
-  if (test) test.onclick = async () => { try { await sendTestAlert(); toast('Test sent. It should arrive in a few seconds.'); } catch (e) { toast(e.message); } };
-  view.querySelector('[data-alerts-list]').onclick = () => ctx.go('alerts');
   view.querySelector('[data-pin]').onclick = async () => { if (await runLock('change')) toast('PIN changed'); };
   const bio = view.querySelector('[data-bio]');
   if (bio) bio.onchange = async () => {
@@ -115,13 +104,14 @@ export async function renderSettings(ctx, _p, view, alive) {
       if (bio.checked) { await enableBio(); toast('Fingerprint on'); } else { await disableBio(); toast('Fingerprint off'); }
     } catch { bio.checked = false; toast('Fingerprint could not be set up on this phone'); }
   };
-  view.querySelector('[data-rescore]').onclick = async (e) => {
-    const b = e.currentTarget; b.disabled = true;
-    try { const n = await rpc('rescore_all'); toast(`${Number(n).toLocaleString('en-IN')} leads re-scored`); }
-    catch (err) { toast(err.message); } finally { b.disabled = false; }
-  };
   view.querySelector('[data-signout]').onclick = async () => {
     const ok = await confirmBox({ title: 'Sign out?', text: 'Your leads stay safe in Supabase. You will need your Supabase password and a new PIN to sign in again.', ok: 'Sign out', danger: true });
     if (ok) await ctx.signOut();
   };
 }
+
+export const hourLabel = (h) => { const n = Number(h); return `${n % 12 || 12} ${n < 12 ? 'am' : 'pm'}`; };
+export const timeLabel = (t) => {
+  const [h, m] = String(t).split(':').map(Number);
+  return `${h % 12 || 12}${m ? ':' + String(m).padStart(2, '0') : ''} ${h < 12 ? 'am' : 'pm'}`;
+};

@@ -14,10 +14,17 @@ import { renderAlerts, openTarget } from './screens/alerts.js';
 import { renderTenders } from './screens/tenders.js';
 import { renderReview, renderMerged, renderExcluded } from './screens/review.js';
 import { renderSettings } from './screens/settings.js';
+import { renderSetOutreach, renderSetBrands, renderSetFinding, renderSetData } from './screens/settings-pages.js';
+import { renderSetAlerts } from './screens/settings-alerts.js';
+import { renderSetHealth } from './screens/settings-health.js';
+import { renderSortMode } from './screens/sortmode.js';
+import { blankFilters } from './screens/leads.js';
 
 const SCREENS = {
   home: renderHome, leads: renderLeads, lead: renderLead, pitch: renderPitch, audit: renderAudit, outreach: renderOutreach, contacted: renderContacted, alerts: renderAlerts,
   tenders: renderTenders, review: renderReview, merged: renderMerged, excluded: renderExcluded, settings: renderSettings,
+  sortmode: renderSortMode, 'set-outreach': renderSetOutreach, 'set-brands': renderSetBrands, 'set-finding': renderSetFinding,
+  'set-data': renderSetData, 'set-alerts': renderSetAlerts, 'set-health': renderSetHealth,
 };
 const TABS = ['home', 'leads', 'contacted', 'tenders', 'review'];
 const AUTO_LOCK_MS = 5 * 60 * 1000;   // locks after 5 minutes in the background
@@ -34,13 +41,15 @@ let renderId = 0;
 // App-wide state shared by screens (filters survive moving between screens)
 const state = {
   brand: 'all',                         // Home switch: all | studio | printing
-  leadFilters: { minScore: 0, city: '', category: '', hasPhone: false, mobile: false, email: false, noSite: false, week: false, ready: false, showAll: false, brand: '', status: '', due: false, q: '', sort: 'local' },
+  leadFilters: blankFilters(),
+  leadUi: { compact: false },
   tenderTab: 'open',
 };
 
 const ctx = {
   state, view,
   go(screen, params = {}) {
+    if (screen === 'lead') state.leadTab = 'overview';     // a newly opened lead starts on Overview
     stack.push({ screen, params });
     history.pushState({ depth: stack.length }, '');
     render();
@@ -70,7 +79,8 @@ async function render() {
   const id = ++renderId;
   const { screen, params } = stack[stack.length - 1];
   saveNav();
-  const tab = TABS.includes(screen) ? screen : ({ lead: 'leads', pitch: 'leads', audit: 'leads', outreach: 'leads', alerts: 'home', merged: 'review', excluded: 'review', settings: 'home' }[screen] || 'home');
+  const tab = TABS.includes(screen) ? screen : ({ lead: 'leads', pitch: 'leads', audit: 'leads', outreach: 'leads', alerts: 'home', merged: 'review', excluded: 'review', settings: 'home', sortmode: 'leads' }[screen] || 'home');
+  document.body.classList.remove('dark-screen', 'bulk-open');
   document.querySelectorAll('.tab').forEach((t) => (t.dataset.tab === tab ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')));
   view.scrollTop = 0;
   try {
@@ -148,6 +158,7 @@ window.addEventListener('pagehide', () => { if (!document.body.classList.contain
 
 /* ---------- start ---------- */
 async function start() {
+  if (await store.get('largeText').catch(() => false)) document.documentElement.classList.add('large-text');
   const launch = document.getElementById('launch');
   setTimeout(() => launch.classList.add('gone'), 500);
   setTimeout(() => launch.remove(), 1100);

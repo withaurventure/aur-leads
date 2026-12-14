@@ -55,13 +55,18 @@ let cached = null;
 export async function pitchConfig(force = false) {
   if (cached && !force) return cached;
   try {
-    const rows = await rest('settings?key=eq.pitch_config&select=value');
-    const v = rows?.[0]?.value || {};
+    const rows = await rest('settings?key=in.(pitch_config,outreach)&select=key,value');
+    const v = rows.find((r) => r.key === 'pitch_config')?.value || {};
+    const o = rows.find((r) => r.key === 'outreach')?.value || {};
     cached = {
       studio: { ...DEFAULTS.studio, ...(v.studio || {}), starter: { ...DEFAULTS.studio.starter, ...(v.studio?.starter || {}) } },
       printing: { ...DEFAULTS.printing, ...(v.printing || {}), starter: { ...DEFAULTS.printing.starter, ...(v.printing?.starter || {}) } },
       sender: v.sender || DEFAULTS.sender,
       dailyGoal: Number(v.dailyGoal) || DEFAULTS.dailyGoal,
+      confirmSend: v.confirmSend !== false,
+      // from settings → outreach (saved in Settings → Outreach & offers)
+      followupDays: Array.isArray(o.followup_days) ? o.followup_days.map(Number) : [3, 7],
+      outreach: { daily_email_cap: 40, send_hours_ist: [9, 19], skip_sundays: true, ...o },
     };
   } catch {
     cached = cached || structuredClone(DEFAULTS);
@@ -69,12 +74,14 @@ export async function pitchConfig(force = false) {
   return cached;
 }
 
-export async function savePitchConfig(cfg) {
+export async function savePitchConfig(full) {
+  const { followupDays, outreach, ...cfg } = full;     // those two live in settings → outreach
   const rows = await rest('settings?key=eq.pitch_config&select=key');
   if (rows.length) await rest('settings?key=eq.pitch_config', { method: 'PATCH', body: { value: cfg } });
   else await rest('settings', { method: 'POST', body: { key: 'pitch_config', value: cfg } });
-  cached = cfg;
+  cached = { ...full };
 }
+export const forgetConfig = () => { cached = null; };
 
 // "Title | description" → { title, text }
 export const parseService = (s) => {

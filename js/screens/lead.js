@@ -1,30 +1,39 @@
 // Lead detail: why it scored, contacts (one tap), status, follow-up, notes, timeline,
 // Create pitch, Won → AUR Desk, Do not contact.
 import { rest, rpc, enc } from '../api.js';
-import { esc, icon, scoreChip, brandTags, STATUS, pageHeader, toast, confirmBox, timeAgo, fmtDate, dateInput, loading } from '../ui.js';
+import { esc, icon, num, brandTags, STATUS, pageHeader, toast, confirmBox, timeAgo, fmtDate, dateInput, loading } from '../ui.js';
 import { telLink, waLink, mailLink, webLink, noteContact, setStatus, updateLead, logEvent } from '../leadactions.js';
 import { sendToDesk, DESK_URL } from '../handoff.js';
 import { cleanX, cleanTelegram } from '../quickadd.js';
-import { auditLink } from '../audit.js';
+import { auditLink, buildAudit } from '../audit.js';
+import { outreachBrand, printItems } from '../outreach.js';
+import { markFit, chooseNotFit, whyBadge, hookFor, scoreRing } from '../sorting.js';
 import { buildAuditPdf, sharePdf } from '../pdf.js';
 import { pitchConfig } from '../brands.js';
 
 const EVENT_LABEL = { found: 'Found', contacts_found: 'Contacts found', new_instagram: 'Instagram found', new_website: 'Website found',
   website_down: 'Website down', rating_changed: 'Rating changed', reviews_up: 'More reviews', status_changed: 'Map listing changed',
-  merged: 'Merged duplicate', unmerged: 'Merge undone', pitch_sent: 'Pitch sent', hiring: 'Hiring', audit: 'Audit', audit_sent: 'Audit sent', audit_opened: 'Audit opened', outreach: 'Message sent', followup_sent: 'Follow-up sent', reply: 'Reply', no_reply: 'No reply', send_failed: 'Not sent', you: 'You' };
+  merged: 'Merged duplicate', unmerged: 'Merge undone', pitch_sent: 'Pitch sent', hiring: 'Hiring', sorted: 'Sorted', audit: 'Audit', audit_sent: 'Audit sent', audit_opened: 'Audit opened', outreach: 'Message sent', followup_sent: 'Follow-up sent', reply: 'Reply', no_reply: 'No reply', send_failed: 'Not sent', you: 'You' };
 const MARKETING_ROLE = /marketing|community|social media|content|growth|brand|\bkol\b|ambassador|\bpr\b|public relations|communications|creative|graphic design|visual design|video editor|influencer|go-to-market|\bgtm\b/i;
 
 export async function renderLead(ctx, { id }, view, alive) {
   view.innerHTML = pageHeader('Lead') + loading();
-  const [rows, events, audits, outs] = await Promise.all([
+  const [rows, events, audits, outs, cfg] = await Promise.all([
     rest(`v_leads?id=eq.${enc(id)}&select=*`),
     rest(`lead_events?lead_id=eq.${enc(id)}&select=type,detail,created_at&order=created_at.desc&limit=40`),
     rest(`audits?lead_id=eq.${enc(id)}&select=token,created_at,sent_via,sent_at,open_count,first_opened_at,last_opened_at,data&order=created_at.desc&limit=1`).catch(() => []),
     rest(`outreach?lead_id=eq.${enc(id)}&select=id,state,current_step,next_step_at,wa_pending_step,email_to,wa_to,email_ok,replied_at,replied_via,reply_snippet,created_at,steps&order=created_at.desc&limit=1`).catch(() => []),
+    pitchConfig(),
   ]);
   if (!alive()) return;
   const l = rows[0];
   if (!l) { view.innerHTML = pageHeader('Lead') + '<div class="empty">This lead no longer exists. It may have been merged into another one.</div>'; return; }
+  const tab = ctx.state.leadTab || 'overview';
+  const list = ctx.state.leadList || [];
+  const pos = list.indexOf(l.id);
+  const brand = outreachBrand(l);
+  const isNew = l.status === 'new';
+  const dnc = l.status === 'do_not_contact';
 
   const reasons = (l.score_reason || '').split(', ').filter(Boolean);
   const maps = l.google_maps_url || (l.lat && l.lng ? `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lng}` : '');
@@ -34,47 +43,61 @@ export async function renderLead(ctx, { id }, view, alive) {
       <span class="contact-text"><small>${esc(label)}</small><strong>${value ? esc(value) : '<span class="muted">Not found yet</span>'}</strong></span>
       ${href ? `<a class="btn btn-small" href="${esc(href)}" ${external ? 'target="_blank" rel="noopener"' : ''} ${how ? `data-how="${esc(how)}"` : ''}>${esc(action)}</a>` : ''}
     </div>`;
+  const quick = (ic, label, href, how, external) => href
+    ? `<a class="quick" href="${esc(href)}" ${external ? 'target="_blank" rel="noopener"' : ''} ${how ? `data-how="${esc(how)}"` : ''}>${icon(ic)}<span>${esc(label)}</span></a>`
+    : `<span class="quick off" aria-disabled="true">${icon(ic)}<span>${esc(label)}</span></span>`;
+
+  // stage tracker
+  const STAGES = ['New', 'Messaged', 'Replied', 'Meeting', 'Won'];
+  const stageAt = { new: 0, contacted: 1, no_reply: 1, proposal_sent: 1, replied: 2, meeting: 3, won: 4 }[l.status];
+  const stageNote = { lost: 'Lost', do_not_contact: 'Do not contact', no_reply: 'No reply yet', proposal_sent: 'Proposal sent' }[l.status];
 
   const statusChips = Object.entries(STATUS).filter(([k]) => k !== 'do_not_contact')
     .map(([k, v]) => `<button class="chip" aria-pressed="${l.status === k}" data-status="${k}">${esc(v)}</button>`).join('');
 
-  view.innerHTML = `
-    ${pageHeader('Lead', { action: `<button class="icon-btn" data-edit aria-label="Edit contacts">${icon('edit')}</button>` })}
-    <div class="lead-head">
-      ${scoreChip(l.score, true)}
-      <div>
-        <h1>${esc(l.name)}</h1>
-        <p class="muted">${icon('pin', 'inline')}${esc([l.category, l.address || l.city].filter(Boolean).join(' · '))}</p>
-        <div class="tags">${brandTags(l.brand)}${l.status === 'do_not_contact' ? '<span class="tag tag-danger">Do not contact</span>' : ''}${l.later_reason ? '<span class="tag tag-later">Future prospect</span>' : ''}</div>
-      </div>
-    </div>
-    ${l.status === 'new' ? `<div class="later-bar ${l.later_reason ? 'is-later' : ''}">
-      <span>${l.later_reason ? `<strong>Saved for later.</strong> ${esc(l.later_reason)}` : 'On your list to work on now.'}</span>
-      <button class="btn btn-small ${l.later_reason ? 'btn-primary' : 'btn-ghost'}" data-later="${l.later_reason ? 'now' : 'later'}">${l.later_reason ? 'Work on it now' : 'Save for later'}</button>
-    </div>` : ''}
+  // the audit (live, from what the agent knows) for the Audit tab
+  const liveAudit = brand === 'studio' ? buildAudit(l, cfg) : null;
+  const offer = cfg[brand]?.starter?.name;
+  const badge = whyBadge(l);
 
-    ${reasons.length ? `<section class="card">
-      <h2>Why ${l.score ?? '–'}/10</h2>
-      <ul class="checks">${reasons.map((r) => `<li>${icon('check')}<span>${esc(r)}</span></li>`).join('')}</ul>
+  const overview = `
+    ${isNew && !dnc && !l.not_fit_reason ? `<section class="card opp-box">
+      <div class="o-head"><h2>The opportunity</h2>${offer ? `<span class="tag tag-offer">${esc(offer)}</span>` : ''}</div>
+      <p>${esc(hookFor(l, cfg))}${l.rating ? `. ${esc(l.rating)} on Google from ${num(l.review_count)} reviews.` : '.'}</p>
+      <button class="btn btn-primary btn-block" data-message>${icon('share')}${brand === 'studio' ? 'Send audit + offer' : 'Send offer'}</button>
     </section>` : ''}
-
-    ${outreachCard(l, outs[0])}
-    ${auditCard(l, audits[0])}
-    ${hiringCard(l)}
-
+    ${l.not_fit_reason ? `<div class="later-bar is-later"><span><strong>Not a fit:</strong> ${esc(l.not_fit_reason)}</span><button class="btn btn-small btn-primary" data-fit="reset">Undo</button></div>` : ''}
+    ${outs[0] || !isNew ? outreachCard(l, outs[0], cfg) : ''}
+    ${reasons.length ? `<section class="card">
+      <h2>Why it scored ${l.score ?? '–'}</h2>
+      <ul class="checks">${reasons.map((r) => `<li class="${/no phone|low value|uncategorised/i.test(r) ? 'minus' : ''}">${icon(/no phone|low value|uncategorised/i.test(r) ? 'close' : 'check')}<span>${esc(r)}</span></li>`).join('')}</ul>
+    </section>` : ''}
     <section class="card contacts">
+      <div class="o-head"><h2>Contacts</h2><button class="link-btn" data-edit>${icon('edit', 'inline')}Edit</button></div>
       ${contactRow('phone', 'Phone', l.phone, telLink(l), 'Call', 'Called', false)}
       ${contactRow('whatsapp', 'WhatsApp', l.whatsapp || l.phone, waLink(l), 'Chat', 'WhatsApp chat opened')}
       ${contactRow('mail', 'Email', l.email, mailLink(l), 'Mail', 'Email opened', false)}
-      ${contactRow('globe', 'Website', l.website ? `${l.website.replace(/^https?:\/\//, '').replace(/\/$/, '')}${l.website_ok === false ? ' (not working)' : ''}` : '', webLink(l.website), 'Open')}
+      ${contactRow('globe', 'Website', l.website ? `${l.website.replace(/^https?:\/\//, '').replace(/\/$/, '')}${l.site_problem ? ` (${l.site_problem.toLowerCase()})` : ''}` : '', webLink(l.website), 'Open')}
       ${contactRow('camera', 'Instagram', l.instagram ? '@' + l.instagram : '', l.instagram ? `https://instagram.com/${l.instagram}` : '', 'View')}
       ${l.segment === 'web3' || l.x_handle ? contactRow('x', 'X (Twitter)', l.x_handle ? '@' + l.x_handle : '', l.x_handle ? `https://x.com/${l.x_handle}` : '', 'Open', 'X opened') : ''}
       ${l.segment === 'web3' || l.telegram ? contactRow('telegram', 'Telegram', l.telegram ? '@' + l.telegram : '', l.telegram ? `https://t.me/${l.telegram}` : '', 'Message', 'Telegram opened') : ''}
       ${l.linkedin ? contactRow('linkedin', 'LinkedIn', l.linkedin.replace(/^https?:\/\/(www\.)?linkedin\.com\//, '').replace(/\/$/, ''), /^https?:/.test(l.linkedin) ? l.linkedin : 'https://' + l.linkedin, 'View', 'LinkedIn opened') : ''}
       ${l.facebook ? contactRow('facebook', 'Facebook', l.facebook.replace(/^https?:\/\/(www\.)?/, ''), l.facebook, 'View') : ''}
-      ${maps ? contactRow('pin', 'Map', l.city || 'Location', maps, 'Map') : ''}
+      ${maps ? contactRow('pin', 'Map', l.address || l.city || 'Location', maps, 'Map') : ''}
     </section>
+    ${hiringCard(l)}`;
 
+  const auditTab = `
+    ${auditCard(l, audits[0])}
+    ${liveAudit ? `<section class="card">
+      <h2>What the agent found${liveAudit.findings.length ? ` · ${liveAudit.findings.length} problem${liveAudit.findings.length === 1 ? '' : 's'}` : ''}</h2>
+      ${liveAudit.findings.length ? `<ul class="findings">${liveAudit.findings.map((x) => `<li class="sev-${x.weight >= 3 ? 'high' : 'mid'}"><span class="dot" aria-hidden="true"></span><span><strong>${esc(x.title)}</strong>${x.fix ? `<small class="muted">${esc(x.fix)}</small>` : ''}</span></li>`).join('')}</ul>` : '<p class="muted">No problems found yet. The website reader may not have checked this lead.</p>'}
+      ${(liveAudit.positives || []).length ? `<ul class="findings good">${liveAudit.positives.map((p) => `<li><span class="dot" aria-hidden="true"></span><span>${esc(p.title || p)}</span></li>`).join('')}</ul>` : ''}
+      <p class="muted small">${l.site_audit?.checked_at ? `Website checked ${esc(timeAgo(l.site_audit.checked_at))}.` : 'Website not checked yet.'} The client sees these on their audit page.</p>
+    </section>` : `<section class="card"><h2>What they usually print</h2><p>${esc(printItems(l))}</p>
+      <p class="muted small">AUR Printing Studio leads get a short offer instead of an audit.</p></section>`}`;
+
+  const activity = `
     <section class="card">
       <h2>Status</h2>
       <div class="chips wrap">${statusChips}</div>
@@ -82,10 +105,10 @@ export async function renderLead(ctx, { id }, view, alive) {
         <input type="date" id="followup" value="${dateInput(l.next_followup_at)}">
       </label>
       <label class="field">Notes
-        <textarea id="notes" rows="3" placeholder="e.g. Spoke to the admin, call back after 4 pm">${esc(l.notes || '')}</textarea>
+        <textarea id="notes" rows="3" placeholder="e.g. Doctor is free after 6 pm">${esc(l.notes || '')}</textarea>
       </label>
+      <button class="btn btn-outline btn-block" data-won>${l.status === 'won' ? 'Open AUR Desk' : 'Won → AUR Desk'}${icon('arrow')}</button>
     </section>
-
     <section class="card">
       <h2>Timeline</h2>
       ${events.length ? `<ul class="timeline">${events.map((e) => `
@@ -93,17 +116,49 @@ export async function renderLead(ctx, { id }, view, alive) {
         : '<p class="muted">Nothing yet.</p>'}
       <p class="muted small">First found ${esc(fmtDate(l.first_seen_at))}${l.source ? ` via ${esc(l.source)}` : ''}</p>
     </section>
-
     <button class="btn btn-ghost btn-block" data-govt>${icon('ban')}Government body: hide this lead</button>
-    <button class="btn btn-ghost btn-block danger-text mt" data-dnc>${icon('ban')}${l.status === 'do_not_contact' ? 'Allow contact again' : 'Do not contact'}</button>
+    <button class="btn btn-ghost btn-block danger-text mt" data-dnc>${icon('ban')}${dnc ? 'Allow contact again' : 'Do not contact'}</button>`;
 
-    <div class="action-bar">
-      <button class="btn btn-primary" data-message ${l.status === 'do_not_contact' ? 'disabled' : ''}>${icon('share')}Message</button>
-      <button class="btn btn-outline" data-won>${l.status === 'won' ? 'Open AUR Desk' : 'Won → AUR Desk'}${icon('arrow')}</button>
-    </div>`;
+  const bottom = isNew && !dnc
+    ? `<button class="btn ${l.later_reason ? 'btn-primary' : 'btn-outline'}" data-fit="${l.later_reason ? 'now' : 'later'}">${icon('clock')}${l.later_reason ? 'Work on it now' : 'Save for later'}</button>
+       ${l.not_fit_reason ? `<button class="btn btn-outline" data-fit="reset">${icon('undo')}Undo not a fit</button>` : `<button class="btn btn-outline" data-notfit>${icon('close')}Not a fit</button>`}`
+    : `<button class="btn btn-primary" data-message ${dnc ? 'disabled' : ''}>${icon('share')}${outs[0] ? 'Message again' : 'Message'}</button>
+       <button class="btn btn-outline" data-won>${l.status === 'won' ? 'Open AUR Desk' : 'Won → AUR Desk'}${icon('arrow')}</button>`;
+
+  view.innerHTML = `
+    <section class="lead-hero">
+      <div class="lh-top">
+        <button class="icon-btn ghost-light" data-back aria-label="Back">${icon('back')}</button>
+        <span class="lh-pos">${pos >= 0 ? `Lead ${pos + 1} of ${list.length}` : esc(l.city || '')}</span>
+        ${pos > 0 ? `<button class="icon-btn ghost-light" data-step="-1" aria-label="Previous lead">${icon('back')}</button>` : ''}
+        ${pos >= 0 && pos < list.length - 1 ? `<button class="icon-btn ghost-light" data-step="1" aria-label="Next lead">${icon('right')}</button>` : ''}
+      </div>
+      <div class="lh-main">
+        ${scoreRing(l.score, 62)}
+        <div class="lh-text"><h1>${esc(l.name)}</h1>
+          <p>${esc([l.category, l.address || l.city].filter(Boolean).join(' · '))}</p>
+          <div class="tags">${brandTags(l.brand)}${badge ? `<span class="tag tag-light">${esc(badge.text)}</span>` : ''}${dnc ? '<span class="tag tag-danger">Do not contact</span>' : ''}${l.later_reason ? '<span class="tag tag-light">Future prospect</span>' : ''}</div></div>
+      </div>
+      <ol class="stages" aria-label="Stage: ${esc(stageNote || STAGES[stageAt ?? 0])}">${STAGES.map((s, i) => `<li class="${stageAt != null && i <= stageAt ? 'done' : ''} ${i === stageAt ? 'now' : ''}"><span></span>${esc(s)}</li>`).join('')}</ol>
+      ${stageNote ? `<p class="lh-note">${esc(stageNote)}</p>` : ''}
+    </section>
+    <div class="quick-row">
+      ${quick('phone', 'Call', telLink(l), 'Called', false)}
+      ${quick('whatsapp', 'WhatsApp', waLink(l), 'WhatsApp chat opened', true)}
+      ${quick('mail', 'Email', mailLink(l), 'Email opened', false)}
+      ${quick('map', 'Map', maps, '', true)}
+    </div>
+    ${isNew && l.later_reason ? `<div class="later-bar is-later"><span><strong>Saved for later.</strong> ${esc(l.later_reason)}</span></div>` : ''}
+    <div class="tabs3" role="tablist" aria-label="Lead sections">
+      ${[['overview', 'Overview'], ['audit', brand === 'studio' ? 'Audit' : 'Offer'], ['activity', 'Activity']].map(([k, t]) => `<button role="tab" aria-selected="${tab === k}" data-tab3="${k}">${t}</button>`).join('')}
+    </div>
+    <div class="tab-panel">${tab === 'audit' ? auditTab : tab === 'activity' ? activity : overview}</div>
+    <div class="action-bar two-up">${bottom}</div>`;
 
   // contact taps: note them (new → contacted, follow-up in 3 days)
   view.querySelectorAll('[data-how]').forEach((a) => a.addEventListener('click', () => noteContact(l, a.dataset.how)));
+  view.querySelectorAll('[data-tab3]').forEach((b) => { b.onclick = () => { ctx.state.leadTab = b.dataset.tab3; ctx.rerender(); }; });
+  view.querySelectorAll('[data-step]').forEach((b) => { b.onclick = () => ctx.replace('lead', { id: list[pos + Number(b.dataset.step)] }); });
 
   view.querySelectorAll('[data-status]').forEach((b) => {
     b.onclick = async () => {
@@ -111,7 +166,8 @@ export async function renderLead(ctx, { id }, view, alive) {
       catch (e) { toast(e.message); }
     };
   });
-  view.querySelector('#followup').onchange = async (e) => {
+  const fu = view.querySelector('#followup');
+  if (fu) fu.onchange = async (e) => {
     const v = e.target.value;
     try {
       await updateLead(l, { next_followup_at: v ? new Date(v + 'T10:00:00+05:30').toISOString() : null }, v ? `Follow-up set for ${fmtDate(v)}` : 'Follow-up cleared');
@@ -119,13 +175,29 @@ export async function renderLead(ctx, { id }, view, alive) {
     } catch (err) { toast(err.message); }
   };
   const notes = view.querySelector('#notes');
-  notes.onchange = async () => {
+  if (notes) notes.onchange = async () => {
     try { await updateLead(l, { notes: notes.value.trim() || null }); toast('Notes saved'); } catch (err) { toast(err.message); }
   };
 
-  view.querySelector('[data-edit]').onclick = () => editContacts(ctx, l);
+  view.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => editContacts(ctx, l); });
   view.querySelectorAll('[data-pitch]').forEach((b) => { b.onclick = () => ctx.go('pitch', { id: l.id }); });
   view.querySelectorAll('[data-message]').forEach((b) => { b.onclick = () => ctx.go('outreach', { id: l.id }); });
+  view.querySelectorAll('[data-fit]').forEach((b) => {
+    b.onclick = async () => {
+      const k = b.dataset.fit;
+      try { await markFit([l.id], k); toast({ later: 'Saved for later', now: 'Moved to your list', reset: 'Back on your list' }[k]); ctx.rerender(); }
+      catch (e) { toast('Could not save: ' + e.message); }
+    };
+  });
+  const nf = view.querySelector('[data-notfit]');
+  if (nf) nf.onclick = async () => {
+    const reason = await chooseNotFit();
+    if (!reason) return;
+    try {
+      await markFit([l.id], 'not', reason); toast('Marked not a fit');
+      if (pos >= 0 && pos < list.length - 1) ctx.replace('lead', { id: list[pos + 1] }); else ctx.rerender();
+    } catch (e) { toast('Could not save: ' + e.message); }
+  };
   const o = outs[0];
   const act = async (fn, args, ok) => { try { await rpc(fn, args); toast(ok); ctx.rerender(); } catch (e) { toast('Could not save: ' + e.message); } };
   view.querySelector('[data-o-replied]')?.addEventListener('click', () => act('mark_replied', { p_id: o.id, p_via: 'WhatsApp' }, 'Marked as replied. Follow-ups stopped.'));
@@ -135,13 +207,7 @@ export async function renderLead(ctx, { id }, view, alive) {
     window.open(`https://wa.me/${o.wa_to}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
     act('record_send', { p_id: o.id, p_step: o.wa_pending_step, p_channel: 'whatsapp', p_ok: true }, 'Follow-up sent');
   });
-  const lt = view.querySelector('[data-later]');
-  if (lt) lt.onclick = async () => {
-    try { await rpc('set_later', { p_id: l.id, p_later: lt.dataset.later === 'later' }); toast(lt.dataset.later === 'later' ? 'Saved for later' : 'Moved to your list'); ctx.rerender(); }
-    catch (e) { toast('Could not save: ' + e.message); }
-  };
-  const au = view.querySelector('[data-audit]');
-  if (au) au.onclick = () => ctx.go('audit', { id: l.id });
+  view.querySelectorAll('[data-audit]').forEach((au) => { au.onclick = () => ctx.go('audit', { id: l.id }); });
   const ap = view.querySelector('[data-audit-pdf]');
   if (ap) ap.onclick = async () => {
     ap.disabled = true; ap.textContent = 'Making PDF…';
@@ -152,17 +218,18 @@ export async function renderLead(ctx, { id }, view, alive) {
     } catch (e) { toast('Could not make the PDF: ' + e.message); }
     ap.disabled = false; ap.innerHTML = `${icon('file')}PDF`;
   };
-  view.querySelector('[data-dnc]').onclick = async () => {
-    const off = l.status === 'do_not_contact';
-    const ok = await confirmBox(off
+  const dncBtn = view.querySelector('[data-dnc]');
+  if (dncBtn) dncBtn.onclick = async () => {
+    const ok = await confirmBox(dnc
       ? { title: 'Allow contact again?', text: 'The lead goes back to New and gets a fresh score.', ok: 'Allow' }
       : { title: 'Do not contact?', text: 'The lead stays saved (so it is never collected again as new) but drops out of your lists and pitches.', ok: 'Do not contact', danger: true });
     if (!ok) return;
-    try { await updateLead(l, { status: off ? 'new' : 'do_not_contact' }, off ? 'Allowed contact again' : 'Marked do not contact'); ctx.rerender(); }
+    try { await updateLead(l, { status: dnc ? 'new' : 'do_not_contact' }, dnc ? 'Allowed contact again' : 'Marked do not contact'); ctx.rerender(); }
     catch (e) { toast(e.message); }
   };
-  view.querySelector('[data-won]').onclick = () => won(ctx, l);
-  view.querySelector('[data-govt]').onclick = async () => {
+  view.querySelectorAll('[data-won]').forEach((b) => { b.onclick = () => won(ctx, l); });
+  const gv = view.querySelector('[data-govt]');
+  if (gv) gv.onclick = async () => {
     const ok = await confirmBox({ title: 'Hide as a government body?', text: 'Orders from government bodies come through GeM tenders, so this lead leaves your lists. You can bring it back from Review → Hidden as government.', ok: 'Hide it' });
     if (!ok) return;
     try { await updateLead(l, { excluded: 'government (marked by you)', is_hidden: true }, 'Hidden as a government body'); toast('Hidden'); ctx.back(); }
@@ -171,13 +238,14 @@ export async function renderLead(ctx, { id }, view, alive) {
 }
 
 /* ---------- messages and follow-ups ---------- */
-function outreachCard(l, o) {
+const dayList = (d) => 'day ' + (d.length > 1 ? d.slice(0, -1).join(', ') + ' and ' + d[d.length - 1] : d[0]);
+function outreachCard(l, o, cfg = {}) {
   if (l.status === 'do_not_contact') return '';
   const when = (t) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
   if (!o) {
     return `<section class="card outreach-card">
       <div class="o-head"><strong>Messages</strong><span class="o-state">Not messaged yet</span></div>
-      <p class="muted small">One tap writes a message for WhatsApp and email (with their audit for AUR Studio leads), then follows up on day 3 and 7 until they reply.</p>
+      <p class="muted small">One tap writes a message for WhatsApp and email (with their audit for AUR Studio leads), then ${(cfg.followupDays || []).length ? `follows up on ${dayList(cfg.followupDays)} until they reply` : 'does not follow up (follow-ups are off in Settings)'}.</p>
       <div class="two"><button class="btn btn-primary btn-small" data-message>${icon('share')}Message</button>
         <button class="btn btn-ghost btn-small" data-pitch>${icon('file')}PDF pitch</button></div>
     </section>`;

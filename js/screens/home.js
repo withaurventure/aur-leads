@@ -6,6 +6,7 @@ import { telLink, waLink, noteContact } from '../leadactions.js';
 import { pitchConfig } from '../brands.js';
 import { buildAudit } from '../audit.js';
 import { outreachBrand, printItems } from '../outreach.js';
+import { blankFilters } from './leads.js';
 
 const BRAND_IN = { all: '', studio: '&brand=in.(studio,both)', printing: '&brand=in.(printing,both)' };
 const COLS = 'id,name,category,city,tier,score,score_reason,brand,status,phone,whatsapp,email,next_followup_at';
@@ -23,7 +24,7 @@ export async function renderHome(ctx, _p, view, alive) {
   const [s, opps, due, replies, waq, sent, cfg] = await Promise.all([
     rpc('app_summary', { p_brand: state.brand }),
     // today's opportunities: reachable, not contacted, worth working on now
-    rest(`v_leads?select=${COLS},segment,website,website_ok,instagram,facebook,x_handle,telegram,site_audit,has_mobile&kind=eq.prospect&status=eq.new&reachable=is.true&chain=is.false&later_reason=is.null${b}&order=tier.asc.nullslast,score.desc.nullslast,first_seen_at.desc&limit=8`),
+    rest(`v_leads?select=${COLS},segment,website,website_ok,instagram,facebook,x_handle,telegram,site_audit,has_mobile,good_fit_at,site_problem,no_website,rating,review_count&kind=eq.prospect&status=eq.new&reachable=is.true&chain=is.false&later_reason=is.null&not_fit_reason=is.null${b}&order=good_fit_at.desc.nullslast,tier.asc.nullslast,score.desc.nullslast,first_seen_at.desc&limit=8`),
     rest(`v_leads?select=${COLS}&kind=eq.prospect&next_followup_at=lte.${now.toISOString()}&status=not.in.(won,lost,do_not_contact)${b}&order=next_followup_at.asc&limit=5`),
     rest(`v_outreach?state=eq.replied&replied_at=gte.${week}&order=replied_at.desc&limit=5`).catch(() => []),
     rest(`v_outreach?state=eq.active&wa_pending_step=not.is.null&order=next_step_at.asc&limit=10`).catch(() => []),
@@ -54,7 +55,7 @@ export async function renderHome(ctx, _p, view, alive) {
         <span class="row-main"><strong>${esc(l.name)}</strong>
           <span class="muted small">${esc([l.category, l.city].filter(Boolean).join(' · '))}</span>
           <span class="opp-hook">${icon(brand === 'printing' ? 'file' : 'audit', 'inline')}${esc(hookFor(l))}</span>
-          <span class="tags">${brandTags(l.brand)}${offer ? `<span class="tag tag-offer">${esc(offer)}</span>` : ''}</span></span>
+          <span class="tags">${l.good_fit_at ? '<span class="tag tag-good">Good fit</span>' : ''}${brandTags(l.brand)}${offer ? `<span class="tag tag-offer">${esc(offer)}</span>` : ''}</span></span>
       </button>
       <div class="opp-actions">
         <button class="btn btn-primary btn-small" data-send="${l.id}">${icon('share')}${brand === 'studio' ? 'Send audit + offer' : 'Send offer'}</button>
@@ -148,12 +149,13 @@ export async function renderHome(ctx, _p, view, alive) {
       const [screen, preset] = el.dataset.go.split(':');
       if (screen === 'leads') {
         const f = ctx.state.leadFilters;
-        Object.assign(f, { minScore: 0, city: '', category: '', hasPhone: false, mobile: false, email: false, noSite: false, week: false, ready: false, later: false, showAll: false, status: '', due: false, q: '', sort: 'local', newToday: false });
-        f.brand = ctx.state.brand === 'all' ? '' : ctx.state.brand;
-        if (preset === 'hot') Object.assign(f, { minScore: 8, sort: 'local' });
-        if (preset === 'ready') f.ready = true;
-        if (preset === 'due') f.due = true;
-        if (preset === 'new') Object.assign(f, { newToday: true, sort: 'newest' });
+        Object.assign(f, blankFilters());
+        if (ctx.state.brand !== 'all') f.business = [ctx.state.brand];
+        if (preset === 'hot') f.minScore = 8;
+        if (preset === 'ready') f.view = 'ready';
+        if (preset === 'good') f.view = 'good';
+        if (preset === 'new') f.view = 'new';
+        if (preset === 'due') { ctx.tab('contacted'); return; }
         ctx.tab('leads');
       } else ctx.tab(screen);
     };
@@ -214,7 +216,7 @@ function bindTop(ctx, view) {
   const a = view.querySelector('[data-alerts]');
   if (a) {
     a.onclick = () => ctx.go('alerts');
-    rest('notifications?select=id&read_at=is.null', { count: true }).then(({ total }) => {
+    rest('notifications?select=id&read_at=is.null&dismissed_at=is.null', { count: true }).then(({ total }) => {
       const el = view.querySelector('#bell-count');
       if (el && total) { el.textContent = total > 9 ? '9+' : String(total); el.hidden = false; }
     }).catch(() => {});

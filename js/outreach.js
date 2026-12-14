@@ -2,7 +2,7 @@
 // AUR Studio leads get their audit link; printing leads get items that fit their type of business.
 import { whatsappText, emailContent } from './audit.js';
 
-export const FOLLOWUP_DAYS = [3, 7];
+export const FOLLOWUP_DAYS = [3, 7];   // default; the real days come from Settings → Outreach & offers (cfg.followupDays)
 
 const isStudio = (l) => l.segment === 'medical' || l.segment === 'web3' || l.brand === 'studio' || l.brand === 'both';
 export const outreachBrand = (l) => (isStudio(l) ? 'studio' : 'printing');
@@ -27,7 +27,7 @@ export function printItems(l) {
 }
 
 // steps[0] = first message, steps[1..] = follow-ups. Each: { day, wa, email: {subject, text, html, from_name} }
-export function draftSteps(lead, cfg, audit, link) {
+function draftBase(lead, cfg, audit, link) {
   const brand = outreachBrand(lead);
   const N = short(lead), me = cfg.sender, b = cfg[brand];
   const from_name = `${me} · ${b.name}`;
@@ -85,6 +85,22 @@ export function draftSteps(lead, cfg, audit, link) {
       email: { subject: `Re: ${subject}`, from_name,
         text: `Hello ${N} team,\n\nThis is my last note. Please keep my number for your next printing order: ${b.whatsapp}. You will get a quote within the day.${sign}` } },
   ].map(withHtml);
+}
+
+// The first message, then one follow-up per day you picked in Settings (0 to 3).
+// The last one is always the polite "last message"; a third day adds a short nudge in between.
+export function draftSteps(lead, cfg, audit, link) {
+  const [firstMsg, nudge, last] = draftBase(lead, cfg, audit, link);
+  const days = (Array.isArray(cfg.followupDays) ? cfg.followupDays : FOLLOWUP_DAYS).slice(0, 3);
+  if (!days.length) return [firstMsg];
+  if (days.length === 1) return [firstMsg, { ...last, day: days[0] }];
+  if (days.length === 2) return [firstMsg, { ...nudge, day: days[0] }, { ...last, day: days[1] }];
+  const N = short(lead), me = cfg.sender;
+  const bump = withHtml({ day: days[1],
+    wa: `Hi ${N} team, bumping this up in case it got buried. Happy to answer any question on WhatsApp. ${first(me)}`,
+    email: { subject: nudge.email?.subject || last.email?.subject, from_name: nudge.email?.from_name,
+      text: `Hello ${N} team,\n\nBumping this up in case it got buried in your inbox. Happy to answer any question here or on WhatsApp.\n\n${me}` } });
+  return [firstMsg, { ...nudge, day: days[0] }, bump, { ...last, day: days[2] }];
 }
 
 function withHtml(s) {

@@ -119,6 +119,11 @@ export async function renderOutreach(ctx, { id }, view, alive) {
     if (au) au.onclick = () => { read(); drafts.delete(id); ctx.go('audit', { id: lead.id }); };
     view.querySelector('[data-send]').onclick = () => {
       read();
+      const fu = d.steps.slice(1);
+      const followText = fu.length
+        ? `If they don't reply: ${fu.map((s, i) => `follow-up ${i + 1} on ${dayLabel(s.day)}`).join(', ')}. Emails go by themselves; WhatsApp ones appear on Home for one tap.`
+        : 'No follow-ups are planned (you turned them off in Settings).';
+      if (cfg.confirmSend === false) { sendAll(); return; }
       const dlg = document.getElementById('confirm');
       const parts = [d.useWa && `WhatsApp to ${esc(lead.whatsapp || lead.phone)} <small>(opens WhatsApp, you tap Send)</small>`,
                      d.useEmail && `Email to ${esc(lead.email)} <small>(sent automatically)</small>`].filter(Boolean);
@@ -126,7 +131,7 @@ export async function renderOutreach(ctx, { id }, view, alive) {
         <div class="sheet-handle" aria-hidden="true"></div>
         <h2 class="sheet-title">Send to ${esc(lead.name)}?</h2>
         <ul class="plain-list">${parts.map((p) => `<li>${icon('check', 'inline')}<span>${p}</span></li>`).join('')}</ul>
-        <p class="sheet-text">If they don't reply: follow-up 1 on ${dayLabel(FOLLOWUP_DAYS[0])}, follow-up 2 on ${dayLabel(FOLLOWUP_DAYS[1])}. Emails go by themselves; WhatsApp ones appear on Home for one tap.</p>
+        <p class="sheet-text">${followText}</p>
         <div class="sheet-actions">
           <button class="btn btn-primary" data-yes>${icon('share')}Send now</button>
           <button class="btn btn-ghost" data-no>Cancel</button>
