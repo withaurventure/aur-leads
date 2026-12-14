@@ -1,6 +1,7 @@
 // Send: the first message for WhatsApp and email, written for this lead, plus the automatic follow-ups.
 // You check it, confirm once, and both go out. Follow-ups run by themselves until the lead replies.
-import { rest, rpc, enc, callFunction } from '../api.js';
+import { rest, enc } from '../api.js';
+import { sendFirst } from '../send.js';
 import { esc, icon, pageHeader, toast, loading } from '../ui.js';
 import { pitchConfig } from '../brands.js';
 import { buildAudit, auditLink, prefsFor, newToken } from '../audit.js';
@@ -79,29 +80,8 @@ export async function renderOutreach(ctx, { id }, view, alive) {
 
   async function sendAll() {
     read();
-    const steps = d.steps.map((s) => ({ day: s.day, wa: d.useWa ? s.wa : null, email: d.useEmail ? s.email : null }));
-    // 1. WhatsApp opens straight away (one tap to Send inside WhatsApp)
-    if (d.useWa) window.open(waLink(lead, steps[0].wa), '_blank', 'noopener');
     try {
-      // 2. save the audit behind the link
-      let auditId = null;
-      if (useAudit) {
-        const r = await rpc('save_audit', { p: { lead_id: lead.id, brand: 'studio', data: audit, token: d.token } });
-        auditId = r.id;
-      }
-      // 3. start the sequence (records the WhatsApp message, plans the follow-ups)
-      const o = await rpc('start_outreach', { p: {
-        lead_id: lead.id, brand, audit_id: auditId, steps,
-        email_to: d.useEmail ? lead.email : null,
-        wa_to: d.useWa ? String(lead.whatsapp || lead.phone || '').replace(/\D/g, '') : null,
-        wa_sent: d.useWa,
-      } });
-      if (auditId && d.useWa) await rpc('mark_audit_sent', { p_id: auditId, p_via: 'WhatsApp', p_set_status: false }).catch(() => {});
-      // 4. the email goes out from your Gmail
-      if (d.useEmail) {
-        await callFunction('send-audit', { outreach_id: o.id, step: 0, to: lead.email, ...steps[0].email });
-        if (auditId) await rpc('mark_audit_sent', { p_id: auditId, p_via: 'email', p_set_status: false }).catch(() => {});
-      }
+      await sendFirst(lead, { ...d, brand, audit, useAudit }, { useWa: d.useWa, useEmail: d.useEmail });
       drafts.delete(id);
       toast(d.useEmail ? 'Sent. Follow-ups are planned.' : 'Recorded. Follow-ups are planned.');
       ctx.go('lead', { id: lead.id });

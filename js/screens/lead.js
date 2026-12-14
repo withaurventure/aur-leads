@@ -107,7 +107,9 @@ export async function renderLead(ctx, { id }, view, alive) {
       <label class="field">Notes
         <textarea id="notes" rows="3" placeholder="e.g. Doctor is free after 6 pm">${esc(l.notes || '')}</textarea>
       </label>
-      <button class="btn btn-outline btn-block" data-won>${l.status === 'won' ? 'Open AUR Desk' : 'Won → AUR Desk'}${icon('arrow')}</button>
+      <div class="two"><button class="btn btn-outline" data-logcall>${icon('phone')}Log a call</button>
+        <button class="btn btn-outline" data-won>${l.status === 'won' ? 'Open AUR Desk' : 'Won → AUR Desk'}${icon('arrow')}</button></div>
+      ${l.status !== 'new' ? '<button class="btn btn-ghost btn-block mt" data-thread>' + icon('whatsapp') + 'Open the conversation</button>' : ''}
     </section>
     <section class="card">
       <h2>Timeline</h2>
@@ -228,6 +230,8 @@ export async function renderLead(ctx, { id }, view, alive) {
     catch (e) { toast(e.message); }
   };
   view.querySelectorAll('[data-won]').forEach((b) => { b.onclick = () => won(ctx, l); });
+  view.querySelectorAll('[data-logcall]').forEach((b) => { b.onclick = () => ctx.go('outcome', { id: l.id }); });
+  view.querySelectorAll('[data-thread]').forEach((b) => { b.onclick = () => ctx.go('thread', { id: l.id }); });
   const gv = view.querySelector('[data-govt]');
   if (gv) gv.onclick = async () => {
     const ok = await confirmBox({ title: 'Hide as a government body?', text: 'Orders from government bodies come through GeM tenders, so this lead leaves your lists. You can bring it back from Review → Hidden as government.', ok: 'Hide it' });
@@ -319,7 +323,7 @@ function hiringCard(l) {
 }
 
 /* ---------- Won → AUR Desk ---------- */
-async function won(ctx, l) {
+export async function won(ctx, l) {
   if (l.status === 'won' && l.meta?.desk_client) { location.href = DESK_URL; return; }
   const brand = l.brand === 'both' ? await chooseBrand(l) : (l.brand === 'printing' ? 'printing' : 'studio');
   if (!brand) return;
