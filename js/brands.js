@@ -18,7 +18,7 @@ export const BRANDS = {
 
 const DEFAULTS = {
   studio: {
-    name: 'AUR Studio', tagline: 'Building Trust in a Trustless World',
+    name: 'AUR Studio', tagline: 'Credible by Design.',
     whatsapp: '+91 92784 33556', email: 'withaurstudio@gmail.com', handle: '@withaurstudio',
     services: [
       'Social media management | A steady, professional presence on Instagram and Facebook',
@@ -26,9 +26,14 @@ const DEFAULTS = {
       'Performance marketing | Ad campaigns aimed at enquiries, managed and reported',
       'Community management | Replies, reviews and messages handled on time',
     ],
+    // a small first job that is easy to say yes to (no price here: cost is agreed in the conversation)
+    starter: {
+      name: 'Online Kickstart',
+      includes: 'your Google profile completed and fixed, a WhatsApp enquiry button, and 4 branded posts in your colours, done in 7 days',
+    },
   },
   printing: {
-    name: 'AUR Printing Studio', tagline: '',
+    name: 'AUR Printing Studio', tagline: 'Big Prints. Bold Impressions.',
     whatsapp: '+91 92784 33556', email: '', handle: '',
     services: [
       'Flex banners & hoardings | Indoor and outdoor, any size',
@@ -37,7 +42,12 @@ const DEFAULTS = {
       'Visiting cards & letterheads | Consistent brand stationery',
       'Bulk forms & registers | Printed and bound to your format',
     ],
+    starter: {
+      name: 'First-order offer',
+      includes: 'free design for your first bulk order, with a proof on WhatsApp before anything is printed',
+    },
   },
+  dailyGoal: 10,
   sender: 'Shashank Mishra',
 };
 
@@ -48,9 +58,10 @@ export async function pitchConfig(force = false) {
     const rows = await rest('settings?key=eq.pitch_config&select=value');
     const v = rows?.[0]?.value || {};
     cached = {
-      studio: { ...DEFAULTS.studio, ...(v.studio || {}) },
-      printing: { ...DEFAULTS.printing, ...(v.printing || {}) },
+      studio: { ...DEFAULTS.studio, ...(v.studio || {}), starter: { ...DEFAULTS.studio.starter, ...(v.studio?.starter || {}) } },
+      printing: { ...DEFAULTS.printing, ...(v.printing || {}), starter: { ...DEFAULTS.printing.starter, ...(v.printing?.starter || {}) } },
       sender: v.sender || DEFAULTS.sender,
+      dailyGoal: Number(v.dailyGoal) || DEFAULTS.dailyGoal,
     };
   } catch {
     cached = cached || structuredClone(DEFAULTS);

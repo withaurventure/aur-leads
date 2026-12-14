@@ -1,7 +1,11 @@
-// Home: business switch, today's numbers, who to call first, follow-ups due, agent status.
+// Home: today's plan. Replies first, WhatsApp follow-ups, then today's opportunities (free audit + starter offer),
+// with your numbers and the agent's status below.
 import { rest, rpc } from '../api.js';
 import { esc, icon, LOGO, num, timeAgo, scoreChip, brandTags, loading, fmtTime, toast } from '../ui.js';
 import { telLink, waLink, noteContact } from '../leadactions.js';
+import { pitchConfig } from '../brands.js';
+import { buildAudit } from '../audit.js';
+import { outreachBrand, printItems } from '../outreach.js';
 
 const BRAND_IN = { all: '', studio: '&brand=in.(studio,both)', printing: '&brand=in.(printing,both)' };
 const COLS = 'id,name,category,city,tier,score,score_reason,brand,status,phone,whatsapp,email,next_followup_at';
@@ -12,31 +16,58 @@ export async function renderHome(ctx, _p, view, alive) {
   bindTop(ctx, view);
 
   const b = BRAND_IN[state.brand];
+  const now = new Date();
   const week = new Date(Date.now() - 7 * 864e5).toISOString();
-  const [s, hot, due, replies, waq] = await Promise.all([
+  const dayStart = new Date(now.getTime() + 5.5 * 36e5); dayStart.setUTCHours(0, 0, 0, 0);
+  const todayIST = new Date(dayStart.getTime() - 5.5 * 36e5).toISOString();   // midnight in India
+  const [s, opps, due, replies, waq, sent, cfg] = await Promise.all([
     rpc('app_summary', { p_brand: state.brand }),
-    rest(`v_leads?select=${COLS}&kind=eq.prospect&status=eq.new&score=gte.8&chain=is.false&later_reason=is.null&or=(phone.not.is.null,whatsapp.not.is.null)${b}&order=tier.asc.nullslast,score.desc.nullslast,first_seen_at.desc&limit=5`),
-    rest(`v_leads?select=${COLS}&kind=eq.prospect&next_followup_at=lte.${new Date().toISOString()}&status=not.in.(won,lost,do_not_contact)${b}&order=next_followup_at.asc&limit=5`),
+    // today's opportunities: reachable, not contacted, worth working on now
+    rest(`v_leads?select=${COLS},segment,website,website_ok,instagram,facebook,x_handle,telegram,site_audit,has_mobile&kind=eq.prospect&status=eq.new&reachable=is.true&chain=is.false&later_reason=is.null${b}&order=tier.asc.nullslast,score.desc.nullslast,first_seen_at.desc&limit=8`),
+    rest(`v_leads?select=${COLS}&kind=eq.prospect&next_followup_at=lte.${now.toISOString()}&status=not.in.(won,lost,do_not_contact)${b}&order=next_followup_at.asc&limit=5`),
     rest(`v_outreach?state=eq.replied&replied_at=gte.${week}&order=replied_at.desc&limit=5`).catch(() => []),
     rest(`v_outreach?state=eq.active&wa_pending_step=not.is.null&order=next_step_at.asc&limit=10`).catch(() => []),
+    rest(`outreach?select=id&created_at=gte.${todayIST}`, { count: true }).then((r) => r.total).catch(() => 0),
+    pitchConfig(),
   ]);
   if (!alive()) return;
-  const all = [...hot, ...due];
+  const all = [...opps, ...due];
+  const goal = cfg.dailyGoal || 10;
+  const left = Math.max(0, goal - sent);
+  const first = String(cfg.sender || '').split(' ')[0];
+  const hour = Number(new Intl.DateTimeFormat('en-IN', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kolkata' }).format(now));
+  const hello = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
-  const kpi = (label, value, sub, go, accent = false) => `
-    <button class="kpi${accent ? ' accent' : ''}" data-go="${go}">
-      <span class="kpi-label">${esc(label)}</span>
-      <span class="kpi-value">${esc(value)}</span>
-      <span class="kpi-sub">${esc(sub)}</span>
-    </button>`;
-
+  // the hook for each opportunity: its biggest problem (AUR Studio) or what it usually orders (printing)
+  const hookFor = (l) => {
+    if (outreachBrand(l) === 'printing') return `Usually orders ${printItems(l)}`;
+    const a = buildAudit(l, cfg);
+    return a.findings.length ? a.findings.slice(0, 2).map((f) => f.title).join(' · ') : 'Short introduction (no problems found yet)';
+  };
+  const oppCard = (l) => {
+    const brand = outreachBrand(l);
+    const offer = cfg[brand]?.starter?.name;
+    return `
+    <article class="opp-card">
+      <button class="opp-main" data-lead="${l.id}">
+        ${scoreChip(l.score)}
+        <span class="row-main"><strong>${esc(l.name)}</strong>
+          <span class="muted small">${esc([l.category, l.city].filter(Boolean).join(' · '))}</span>
+          <span class="opp-hook">${icon(brand === 'printing' ? 'file' : 'audit', 'inline')}${esc(hookFor(l))}</span>
+          <span class="tags">${brandTags(l.brand)}${offer ? `<span class="tag tag-offer">${esc(offer)}</span>` : ''}</span></span>
+      </button>
+      <div class="opp-actions">
+        <button class="btn btn-primary btn-small" data-send="${l.id}">${icon('share')}${brand === 'studio' ? 'Send audit + offer' : 'Send offer'}</button>
+        <button class="btn btn-ghost btn-small" data-later="${l.id}">Later</button>
+      </div>
+    </article>`;
+  };
   const leadCard = (l) => `
     <article class="lead-card">
       ${scoreChip(l.score)}
       <button class="lead-card-main" data-lead="${l.id}">
         <strong>${esc(l.name)}</strong>
         <span class="muted">${esc([l.category, l.city].filter(Boolean).join(' · '))}</span>
-        <span class="muted small">${esc(l.score_reason || '')}</span>
         <span class="tags">${brandTags(l.brand)}</span>
       </button>
       <div class="lead-card-actions">
@@ -44,22 +75,23 @@ export async function renderHome(ctx, _p, view, alive) {
         ${waLink(l) ? `<a class="round-btn" href="${waLink(l)}" target="_blank" rel="noopener" data-contact="${l.id}" data-how="WhatsApp chat opened" aria-label="WhatsApp ${esc(l.name)}">${icon('whatsapp')}</a>` : ''}
       </div>
     </article>`;
-
-  const credUsed = Math.max(0, (s.credits_cap || 2500) - (s.credits_left ?? 0));
-  const pct = Math.min(100, Math.round((credUsed / (s.credits_cap || 2500)) * 100));
+  const kpi = (label, value, go) => `<button class="mini-kpi" data-go="${go}"><b>${esc(value)}</b><span>${esc(label)}</span></button>`;
 
   view.innerHTML = `${top(state)}
-    <div class="kpis">
-      ${kpi('New today', num(s.new_today), `${num(s.total)} leads in total`, 'leads:new', true)}
-      ${kpi('Hot leads', num(s.hot), 'score 8–10, reachable, not contacted', 'leads:hot')}
-      ${kpi('Follow-ups due', num(s.followups_due), 'today or overdue', 'leads:due')}
-      ${kpi('Open tenders', num(s.open_tenders), 'AUR Printing', 'tenders')}
-    </div>
-
-    ${s.to_review ? `<button class="banner" data-go="review">${icon('merge')}<span><strong>${num(s.to_review)} possible duplicates</strong> to check</span>${icon('right')}</button>` : ''}
+    <section class="today">
+      <div class="today-head"><div><span class="today-hello">${esc(hello)}${first ? ', ' + esc(first) : ''}</span>
+        <h2>${left ? `${left} ${left === 1 ? 'message' : 'messages'} to go today` : 'Daily goal done'}</h2></div>
+        <span class="today-count"><b>${num(sent)}</b>/${num(goal)}</span></div>
+      <div class="today-bar" aria-hidden="true"><span style="width:${Math.min(100, Math.round((sent / goal) * 100))}%"></span></div>
+      <div class="today-chips">
+        <span class="${replies.length ? 'hot' : ''}">${icon('whatsapp', 'inline')}${num(replies.length)} ${replies.length === 1 ? 'reply' : 'replies'}</span>
+        <span>${icon('share', 'inline')}${num(waq.length)} follow-up${waq.length === 1 ? '' : 's'}</span>
+        <span>${icon('audit', 'inline')}${num(opps.length)} opportunit${opps.length === 1 ? 'y' : 'ies'}</span>
+      </div>
+    </section>
 
     ${replies.length ? `<section class="section">
-      <div class="section-head"><div><h2>Replies</h2><small class="muted">They answered. Call or message them now</small></div></div>
+      <div class="section-head"><div><h2>Answer first</h2><small class="muted">They replied. Call or message them now</small></div></div>
       ${replies.map((r) => `<button class="card reply-card" data-lead="${r.lead_id}">
         <span class="reply-dot" aria-hidden="true"></span>
         <span class="row-main"><strong>${esc(r.name)}</strong>
@@ -80,24 +112,34 @@ export async function renderHome(ctx, _p, view, alive) {
     </section>` : ''}
 
     <section class="section">
-      <div class="section-head"><div><h2>Call first</h2><small class="muted">Prayagraj first, then UP, then big cities</small></div><button class="link-btn" data-go="leads:hot">See all</button></div>
-      ${hot.length ? hot.map(leadCard).join('') : '<div class="empty">No uncontacted hot leads with a phone number right now. The agent keeps looking.</div>'}
+      <div class="section-head"><div><h2>Today's opportunities</h2><small class="muted">Free audit + starter offer, ready to send. Prayagraj first</small></div><button class="link-btn" data-go="leads:ready">See all</button></div>
+      ${opps.length ? opps.map(oppCard).join('') : '<div class="empty">No new reachable leads to message right now. The agent keeps looking.</div>'}
     </section>
 
     ${due.length ? `<section class="section">
-      <div class="section-head"><h2>Follow up</h2><button class="link-btn" data-go="leads:due">See all</button></div>
+      <div class="section-head"><h2>Follow up by hand</h2><button class="link-btn" data-go="leads:due">See all</button></div>
       ${due.map(leadCard).join('')}
     </section>` : ''}
 
-    <section class="card agent">
-      <h2>Agent today</h2>
-      <div class="row-kv"><span>Lead search</span><strong>${s.last_collect ? `last ${timeAgo(s.last_collect)}` : 'not run yet'}${s.next_city ? ` · next: ${esc(s.next_city)}` : ''}</strong></div>
+    <section class="section">
+      <div class="section-head"><h2>Your numbers</h2></div>
+      <div class="mini-kpis">
+        ${kpi('Hot leads', num(s.hot), 'leads:hot')}
+        ${kpi('Follow-ups due', num(s.followups_due), 'leads:due')}
+        ${kpi('New today', num(s.new_today), 'leads:new')}
+        ${kpi('Open tenders', num(s.open_tenders), 'tenders')}
+      </div>
+    </section>
+
+    ${s.to_review ? `<button class="banner" data-go="review">${icon('merge')}<span><strong>${num(s.to_review)} possible duplicates</strong> to check</span>${icon('right')}</button>` : ''}
+
+    <details class="card agent">
+      <summary><span>Agent</span><small class="muted">${s.last_collect ? `searched ${esc(timeAgo(s.last_collect))}` : 'not run yet'} · ${num(s.total)} leads</small></summary>
+      <div class="row-kv"><span>Next city</span><strong>${esc(s.next_city || '–')}</strong></div>
       <div class="row-kv"><span>Searches today</span><strong>${num(s.searches_today)}</strong></div>
       <div class="row-kv"><span>Leads checked for contacts</span><strong>${num(s.sites_today)}</strong></div>
       <div class="row-kv"><span>Leads with a phone</span><strong>${num(s.with_phone)} of ${num(s.total)}</strong></div>
-      <div class="row-kv"><span>Free map credits today</span><strong>${num(credUsed)} / ${num(s.credits_cap || 2500)}</strong></div>
-      <div class="meter" aria-hidden="true"><span style="width:${pct}%"></span></div>
-    </section>
+    </details>
     <p class="attribution">Map data © OpenStreetMap contributors · Powered by Geoapify</p>`;
   bindTop(ctx, view);
 
@@ -106,13 +148,22 @@ export async function renderHome(ctx, _p, view, alive) {
       const [screen, preset] = el.dataset.go.split(':');
       if (screen === 'leads') {
         const f = ctx.state.leadFilters;
-        Object.assign(f, { minScore: 0, city: '', category: '', hasPhone: false, mobile: false, email: false, noSite: false, week: false, ready: false, showAll: false, status: '', due: false, q: '', sort: 'local', newToday: false });
+        Object.assign(f, { minScore: 0, city: '', category: '', hasPhone: false, mobile: false, email: false, noSite: false, week: false, ready: false, later: false, showAll: false, status: '', due: false, q: '', sort: 'local', newToday: false });
         f.brand = ctx.state.brand === 'all' ? '' : ctx.state.brand;
-        if (preset === 'hot') Object.assign(f, { minScore: 8, status: 'new', sort: 'local' });
+        if (preset === 'hot') Object.assign(f, { minScore: 8, sort: 'local' });
+        if (preset === 'ready') f.ready = true;
         if (preset === 'due') f.due = true;
         if (preset === 'new') Object.assign(f, { newToday: true, sort: 'newest' });
         ctx.tab('leads');
       } else ctx.tab(screen);
+    };
+  });
+  view.querySelectorAll('[data-send]').forEach((btn) => { btn.onclick = () => ctx.go('outreach', { id: btn.dataset.send }); });
+  view.querySelectorAll('[data-later]').forEach((btn) => {
+    btn.onclick = async () => {
+      btn.disabled = true;
+      try { await rpc('set_later', { p_id: btn.dataset.later, p_later: true }); toast('Saved for later'); ctx.rerender(); }
+      catch (e) { toast('Could not save: ' + e.message); btn.disabled = false; }
     };
   });
   view.querySelectorAll('[data-wa-send]').forEach((btn) => {

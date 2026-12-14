@@ -14,7 +14,7 @@ export const toHtml = (text) => `<div style="font-family:Arial,Helvetica,sans-se
 const OPT_OUT = 'If this is not relevant, just reply "no" and I will not write again.';
 
 // What a printing buyer of this type usually orders
-function printItems(l) {
+export function printItems(l) {
   const t = `${l.category || ''} ${l.name || ''}`.toLowerCase();
   if (/school|vidyalaya|academy|public school|convent/.test(t)) return 'school diaries, ID cards, report cards and calendars';
   if (/coaching|institute|classes|tuition|career/.test(t)) return 'pamphlets, banners, brochures and admission forms';
@@ -56,7 +56,7 @@ export function draftSteps(lead, cfg, audit, link) {
     const subject = `${N}: more enquiries online`;
     return [
       { day: 0,
-        wa: `Hello ${N} team, I'm ${me} from ${b.name}. We help ${who} ${what}. I had a look at ${N} online and have 2-3 quick ideas for you.\n\nWould a 10-minute call this week be useful?`,
+        wa: `Hello ${N} team, I'm ${me} from ${b.name}. We help ${who} ${what}. I had a look at ${N} online and have 2-3 quick ideas for you.${b.starter?.name ? `\n\nTo start small, our ${b.starter.name} covers ${b.starter.includes}.` : ''}\n\nWould a 10-minute call this week be useful?`,
         email: { subject, from_name,
           text: `Hello ${N} team,\n\nI'm ${me} from ${b.name}. We help ${who} ${what}. I had a look at ${N} online and have 2-3 quick ideas that could bring you more enquiries.\n\nWould a 10-minute call this week be useful?\n\n${OPT_OUT}${sign}` } },
       { day: FOLLOWUP_DAYS[0],
@@ -73,9 +73,9 @@ export function draftSteps(lead, cfg, audit, link) {
   const subject = `Bulk printing for ${N}`;
   return [
     { day: 0,
-      wa: `Hello ${N} team, I'm ${me} from ${b.name}, Prayagraj. We print in bulk for businesses like yours: ${items}, with delivery across UP.\n\nCan I send you our rates for your next order?`,
+      wa: `Hello ${N} team, I'm ${me} from ${b.name}, Prayagraj. We print in bulk for businesses like yours: ${items}, with delivery across UP.${b.starter?.name ? `\n\nFor your first order: ${b.starter.includes}.` : ''}\n\nCan I send you our rates for your next order?`,
       email: { subject, from_name,
-        text: `Hello ${N} team,\n\nI'm ${me} from ${b.name}, Prayagraj. We handle bulk printing for businesses like yours: ${items}, with delivery across UP.\n\nIf you have an order coming up, reply with the item and quantity and I will send a quote the same day.\n\n${OPT_OUT}${sign}` } },
+        text: `Hello ${N} team,\n\nI'm ${me} from ${b.name}, Prayagraj. We handle bulk printing for businesses like yours: ${items}, with delivery across UP.${b.starter?.name ? `\n\nFor your first order: ${b.starter.includes}.` : ''}\n\nIf you have an order coming up, reply with the item and quantity and I will send a quote the same day.\n\n${OPT_OUT}${sign}` } },
     { day: FOLLOWUP_DAYS[0],
       wa: `Hi ${N} team, following up on printing. If anything is coming up (${items}), send me the item and quantity and I will share a quote the same day. ${first(me)}`,
       email: { subject: `Re: ${subject}`, from_name,

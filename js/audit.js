@@ -115,6 +115,7 @@ export function buildAudit(lead, cfg, { off = [], manual = [] } = {}) {
     plan: [...new Set(findings.map((f) => f.fix))].slice(0, 4),
     checked_on: new Date().toISOString().slice(0, 10),
     from: { brand: b.name, person: cfg.sender, whatsapp: b.whatsapp, email: b.email, handle: b.handle, tagline: b.tagline },
+    starter: b.starter?.name ? { name: b.starter.name, includes: b.starter.includes } : null,
     all_keys: all.map((f) => f.key),
   };
 }
@@ -136,7 +137,9 @@ export function whatsappText(lead, audit, link, cfg) {
   return `Hello ${audit.name} team, I'm ${cfg.sender} from ${cfg.studio.name}. `
     + `I did a quick check of ${audit.name}'s online presence and found ${n} ${n === 1 ? 'thing' : 'things'} that may be costing you ${people(lead)}`
     + (top ? `, starting with: ${top}.` : '.')
-    + `\n\nHere is your free one-page audit: ${link}\n\nHappy to walk you through it in 10 minutes. Would that be useful?`;
+    + `\n\nHere is your free one-page audit: ${link}`
+    + (audit.starter ? `\n\nIf you'd like to start small, our ${audit.starter.name} covers ${audit.starter.includes}.` : '')
+    + `\n\nHappy to walk you through it in 10 minutes. Would that be useful?`;
 }
 
 export function emailContent(lead, audit, link, cfg) {
@@ -145,12 +148,15 @@ export function emailContent(lead, audit, link, cfg) {
   const items = audit.findings.slice(0, 3);
   const text = `Hello ${audit.name} team,\n\nI'm ${cfg.sender} from ${cfg.studio.name}. I did a quick check of ${audit.name}'s online presence and scored it ${audit.score}/10. The main things holding it back:\n\n`
     + items.map((f, i) => `${i + 1}. ${f.title}: ${f.detail}`).join('\n')
-    + `\n\nYour full one-page audit: ${link}\n\nIf useful, I can walk you through it in a 10-minute call this week.\n\n${cfg.sender}\n${cfg.studio.name} · ${cfg.studio.whatsapp} · ${cfg.studio.email}`;
+    + `\n\nYour full one-page audit: ${link}`
+    + (audit.starter ? `\n\nTo start small: our ${audit.starter.name} covers ${audit.starter.includes}.` : '')
+    + `\n\nIf useful, I can walk you through it in a 10-minute call this week.\n\n${cfg.sender}\n${cfg.studio.name} · ${cfg.studio.whatsapp} · ${cfg.studio.email}`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1d2321;max-width:560px">
 <p>Hello ${esc(audit.name)} team,</p>
 <p>I'm ${esc(cfg.sender)} from ${esc(cfg.studio.name)}. I did a quick check of ${esc(audit.name)}'s online presence and scored it <b>${audit.score}/10</b>. The main things holding it back:</p>
 <ol>${items.map((f) => `<li style="margin-bottom:8px"><b>${esc(f.title)}</b><br>${esc(f.detail)}</li>`).join('')}</ol>
 <p><a href="${esc(link)}" style="display:inline-block;background:#2C2B6E;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold">See your full audit</a></p>
+${audit.starter ? `<p style="background:#ECEAF5;border-radius:10px;padding:12px 14px"><b>Start small: ${esc(audit.starter.name)}</b><br>${esc(audit.starter.includes)}</p>` : ''}
 <p>If useful, I can walk you through it in a 10-minute call this week.</p>
 <p>${esc(cfg.sender)}<br>${esc(cfg.studio.name)} · ${esc(cfg.studio.whatsapp)} · ${esc(cfg.studio.email)}</p>
 </div>`;

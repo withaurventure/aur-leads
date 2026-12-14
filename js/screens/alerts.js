@@ -9,7 +9,8 @@ const KIND = {
 
 export function openTarget(ctx, url) {
   if (!url || url === 'home') return ctx.tab('home');
-  if (url === 'tenders') return ctx.tab('tenders');
+  if (['tenders', 'leads', 'contacted', 'review'].includes(url)) return ctx.tab(url);
+  if (url === 'alerts') return ctx.go('alerts');
   if (url.startsWith('lead:')) return ctx.go('lead', { id: url.slice(5) });
   return ctx.tab('home');
 }

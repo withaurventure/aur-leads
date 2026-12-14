@@ -47,6 +47,16 @@ export async function renderSettings(ctx, _p, view, alive) {
       <section class="card">
         <h2>Pitch sender</h2>
         <label class="field">Your name on pitches<input data-k="sender" value="${esc(cfg.sender)}"></label>
+        <label class="field">Daily goal: new leads to message<input data-k="dailyGoal" type="number" inputmode="numeric" min="1" max="60" value="${esc(cfg.dailyGoal)}"></label>
+      </section>
+      <section class="card">
+        <h2>Starter offers</h2>
+        <p class="muted small">A small first job that is easy to say yes to. It goes into first messages and the audit page. No price: you agree the cost in the conversation.</p>
+        <label class="field">AUR Studio offer name<input data-k="studio.starter.name" value="${esc(cfg.studio.starter?.name || '')}" placeholder="e.g. Online Kickstart"></label>
+        <label class="field">What it covers<textarea data-k="studio.starter.includes" rows="3">${esc(cfg.studio.starter?.includes || '')}</textarea></label>
+        <label class="field">AUR Printing Studio offer name<input data-k="printing.starter.name" value="${esc(cfg.printing.starter?.name || '')}" placeholder="e.g. First-order offer"></label>
+        <label class="field">What it covers<textarea data-k="printing.starter.includes" rows="3">${esc(cfg.printing.starter?.includes || '')}</textarea></label>
+        <p class="muted small">Leave a name empty to stop offering it.</p>
       </section>
       ${brandBlock('studio', 'AUR Studio')}
       ${brandBlock('printing', 'AUR Printing Studio')}
@@ -78,9 +88,10 @@ export async function renderSettings(ctx, _p, view, alive) {
     e.preventDefault();
     const next = structuredClone(cfg);
     view.querySelectorAll('[data-k]').forEach((el) => {
-      const [a, b] = el.dataset.k.split('.');
+      const [a, b, c] = el.dataset.k.split('.');
       const v = el.value.trim();
-      if (!b) next[a] = v;
+      if (!b) next[a] = a === 'dailyGoal' ? Math.max(1, Math.min(60, Number(v) || 10)) : v;
+      else if (c) { next[a][b] = next[a][b] || {}; next[a][b][c] = v; }
       else next[a][b] = b === 'services' ? v.split('\n').map((s) => s.trim()).filter(Boolean) : v;
     });
     if (!next.studio.services.length || !next.printing.services.length) { toast('Keep at least one service for each brand'); return; }
