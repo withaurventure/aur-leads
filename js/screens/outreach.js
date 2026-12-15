@@ -4,8 +4,7 @@ import { rest, enc } from '../api.js';
 import { sendFirst } from '../send.js';
 import { esc, icon, pageHeader, toast, loading } from '../ui.js';
 import { pitchConfig } from '../brands.js';
-import { buildAudit, auditLink, prefsFor, newToken } from '../audit.js';
-import { draftSteps, outreachBrand, toHtml, FOLLOWUP_DAYS } from '../outreach.js';
+import { draftSteps, outreachBrand, defaultSendAs, toHtml } from '../outreach.js';
 import { waLink } from '../leadactions.js';
 
 const drafts = new Map();   // keeps your edits while you move around the app
@@ -28,17 +27,15 @@ export async function renderOutreach(ctx, { id }, view, alive) {
   const brand = outreachBrand(lead);
   const wa = waLink(lead);
   const canEmail = !!lead.email;
-  const prefs = prefsFor(id);
-  const audit = brand === 'studio' ? buildAudit(lead, cfg, { off: [...prefs.off], manual: [...prefs.manual] }) : null;
-  const useAudit = !!(audit && audit.findings.length);
 
   let d = drafts.get(id);
-  if (!d || d.sig !== JSON.stringify(audit?.findings || [])) {
-    const token = newToken();
-    d = { token, sig: JSON.stringify(audit?.findings || []), steps: draftSteps(lead, cfg, useAudit ? audit : null, useAudit ? auditLink(token) : null),
-          useWa: !!wa, useEmail: canEmail };
+  if (!d) {
+    const sendAs = defaultSendAs(lead);
+    d = { sendAs, steps: draftSteps(lead, cfg, sendAs), useWa: !!wa, useEmail: canEmail, edited: false };
     drafts.set(id, d);
   }
+  const acct = () => cfg.senders?.[d.sendAs] || {};
+  const ready = () => !!(acct().connected && !acct().wrong);
 
   const stepBox = (s, i) => `
     <section class="card step-card">
@@ -57,33 +54,36 @@ export async function renderOutreach(ctx, { id }, view, alive) {
         <label class="check-row"><input type="checkbox" data-use="wa" ${d.useWa ? 'checked' : ''} ${wa ? '' : 'disabled'}>
           <span><strong>WhatsApp</strong><small>${wa ? esc(lead.whatsapp || lead.phone) : 'No mobile number for this lead'}</small></span></label>
         <label class="check-row"><input type="checkbox" data-use="email" ${d.useEmail ? 'checked' : ''} ${canEmail ? '' : 'disabled'}>
-          <span><strong>Email</strong><small>${canEmail ? esc(lead.email) + ' · sent from your Gmail' : 'No email for this lead'}</small></span></label>
-        ${brand === 'studio' ? `<p class="muted small">${useAudit ? `Includes their audit link (score ${audit.score}/10, ${audit.findings.length} problems).` : 'No audit problems found yet, so this is a short introduction.'}
-          <button class="link-btn" data-audit>${icon('audit', 'inline')}Check the audit first</button></p>` : ''}
+          <span><strong>Email</strong><small>${canEmail ? esc(lead.email) : 'No email for this lead'}</small></span></label>
+        ${d.useEmail ? `<h3 class="mini-title">Send as</h3>
+          <div class="chips wrap" role="group" aria-label="Send as">${Object.entries(cfg.senders || {}).map(([k, a]) => `<button class="chip" aria-pressed="${d.sendAs === k}" data-as="${k}">${esc(a.label)}</button>`).join('')}</div>
+          <p class="from-line ${ready() ? '' : 'warn'}">${icon(ready() ? 'check' : 'warn', 'inline')}From <b>${esc(acct().email || '')}</b>${
+            ready() ? '' : `: ${acct().wrong ? 'set up with the wrong Gmail' : 'not connected yet'}, so email cannot go out from it. <button class="link-btn" data-senders>${acct().wrong ? 'Fix it' : 'Connect it'}</button>`}</p>` : ''}
+        <p class="muted small">${brand === 'studio' ? 'A short message with one question and no link. Your free check is offered in the first follow-up and sent once they reply.' : 'A short message with one question and no link.'}</p>
       </section>
       ${d.steps.map(stepBox).join('')}
       <p class="muted small pad">Follow-ups stop by themselves as soon as they reply by email, or when you tap “They replied”.</p>
       <div class="action-bar">
-        <button class="btn btn-primary btn-block" data-send ${(d.useWa || d.useEmail) ? '' : 'disabled'}>${icon('share')}Review and send</button>
+        <button class="btn btn-primary btn-block" data-send ${(d.useWa || (d.useEmail && ready())) ? '' : 'disabled'}>${icon('share')}Review and send</button>
       </div>`;
     bind();
   };
 
   const read = () => {
     d.steps.forEach((s, i) => {
-      const w = view.querySelector(`[data-wa="${i}"]`); if (w) s.wa = w.value.trim();
-      const sj = view.querySelector(`[data-subj="${i}"]`); if (sj) s.email.subject = sj.value.trim();
+      const w = view.querySelector(`[data-wa="${i}"]`); if (w && w.value.trim() !== s.wa) { s.wa = w.value.trim(); d.edited = true; }
+      const sj = view.querySelector(`[data-subj="${i}"]`); if (sj && sj.value.trim() !== s.email.subject) { s.email.subject = sj.value.trim(); d.edited = true; }
       const m = view.querySelector(`[data-mail="${i}"]`);
-      if (m && m.value.trim() !== s.email.text) { s.email.text = m.value.trim(); s.email.html = toHtml(s.email.text); }
+      if (m && m.value.trim() !== s.email.text) { s.email.text = m.value.trim(); s.email.html = toHtml(s.email.text); d.edited = true; }
     });
   };
 
   async function sendAll() {
     read();
     try {
-      await sendFirst(lead, { ...d, brand, audit, useAudit }, { useWa: d.useWa, useEmail: d.useEmail });
+      await sendFirst(lead, { ...d, brand }, { useWa: d.useWa, useEmail: d.useEmail && ready() });
       drafts.delete(id);
-      toast(d.useEmail ? 'Sent. Follow-ups are planned.' : 'Recorded. Follow-ups are planned.');
+      toast(d.useEmail && ready() ? `Sent from ${acct().email}. Follow-ups are planned.` : 'Recorded. Follow-ups are planned.');
       ctx.go('lead', { id: lead.id });
     } catch (e) {
       toast('Not everything went out: ' + e.message);
@@ -95,23 +95,34 @@ export async function renderOutreach(ctx, { id }, view, alive) {
     view.querySelectorAll('[data-use]').forEach((c) => {
       c.onchange = () => { read(); if (c.dataset.use === 'wa') d.useWa = c.checked; else d.useEmail = c.checked; draw(); };
     });
-    const au = view.querySelector('[data-audit]');
-    if (au) au.onclick = () => { read(); drafts.delete(id); ctx.go('audit', { id: lead.id }); };
+    view.querySelectorAll('[data-as]').forEach((b) => {
+      b.onclick = () => {
+        read();
+        d.sendAs = b.dataset.as;
+        // redraft with the new account's name and signature (your edits to the text are kept if you made any)
+        if (!d.edited) d.steps = draftSteps(lead, cfg, d.sendAs);
+        else d.steps.forEach((s) => { if (s.email) s.email.from_name = acct().from_name; });
+        draw();
+      };
+    });
+    const sn = view.querySelector('[data-senders]');
+    if (sn) sn.onclick = () => { read(); ctx.go('set-senders'); };
     view.querySelector('[data-send]').onclick = () => {
       read();
       const fu = d.steps.slice(1);
       const followText = fu.length
-        ? `If they don't reply: ${fu.map((s, i) => `follow-up ${i + 1} on ${dayLabel(s.day)}`).join(', ')}. Emails go by themselves; WhatsApp ones appear on Home for one tap.`
+        ? `If they don't reply: ${fu.map((s, i) => `follow-up ${i + 1} on ${dayLabel(s.day)}`).join(', ')}. Emails go by themselves; WhatsApp ones appear on Today for one tap.`
         : 'No follow-ups are planned (you turned them off in Settings).';
       if (cfg.confirmSend === false) { sendAll(); return; }
       const dlg = document.getElementById('confirm');
       const parts = [d.useWa && `WhatsApp to ${esc(lead.whatsapp || lead.phone)} <small>(opens WhatsApp, you tap Send)</small>`,
-                     d.useEmail && `Email to ${esc(lead.email)} <small>(sent automatically)</small>`].filter(Boolean);
+                     d.useEmail && ready() && `Email to ${esc(lead.email)} <small>(from ${esc(acct().email || '')}, sent automatically)</small>`].filter(Boolean);
+      const skipped = d.useEmail && !ready() ? `<p class="sheet-text warn">The email is not sent: ${esc(acct().label || '')} is not connected. Only WhatsApp goes now.</p>` : '';
       dlg.innerHTML = `
         <div class="sheet-handle" aria-hidden="true"></div>
         <h2 class="sheet-title">Send to ${esc(lead.name)}?</h2>
         <ul class="plain-list">${parts.map((p) => `<li>${icon('check', 'inline')}<span>${p}</span></li>`).join('')}</ul>
-        <p class="sheet-text">${followText}</p>
+        ${skipped}<p class="sheet-text">${followText}</p>
         <div class="sheet-actions">
           <button class="btn btn-primary" data-yes>${icon('share')}Send now</button>
           <button class="btn btn-ghost" data-no>Cancel</button>

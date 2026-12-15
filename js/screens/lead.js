@@ -64,7 +64,7 @@ export async function renderLead(ctx, { id }, view, alive) {
     ${isNew && !dnc && !l.not_fit_reason ? `<section class="card opp-box">
       <div class="o-head"><h2>The opportunity</h2>${offer ? `<span class="tag tag-offer">${esc(offer)}</span>` : ''}</div>
       <p>${esc(hookFor(l, cfg))}${l.rating ? `. ${esc(l.rating)} on Google from ${num(l.review_count)} reviews.` : '.'}</p>
-      <button class="btn btn-primary btn-block" data-message>${icon('share')}${brand === 'studio' ? 'Send audit + offer' : 'Send offer'}</button>
+      <button class="btn btn-primary btn-block" data-message>${icon('share')}Send first message</button>
     </section>` : ''}
     ${l.not_fit_reason ? `<div class="later-bar is-later"><span><strong>Not a fit:</strong> ${esc(l.not_fit_reason)}</span><button class="btn btn-small btn-primary" data-fit="reset">Undo</button></div>` : ''}
     ${outs[0] || !isNew ? outreachCard(l, outs[0], cfg) : ''}
@@ -249,7 +249,7 @@ function outreachCard(l, o, cfg = {}) {
   if (!o) {
     return `<section class="card outreach-card">
       <div class="o-head"><strong>Messages</strong><span class="o-state">Not messaged yet</span></div>
-      <p class="muted small">One tap writes a message for WhatsApp and email (with their audit for AUR Studio leads), then ${(cfg.followupDays || []).length ? `follows up on ${dayList(cfg.followupDays)} until they reply` : 'does not follow up (follow-ups are off in Settings)'}.</p>
+      <p class="muted small">One tap writes a short first message with one question and no link, then ${(cfg.followupDays || []).length ? `follows up on ${dayList(cfg.followupDays)} until they reply` : 'does not follow up (follow-ups are off in Settings)'}.</p>
       <div class="two"><button class="btn btn-primary btn-small" data-message>${icon('share')}Message</button>
         <button class="btn btn-ghost btn-small" data-pitch>${icon('file')}PDF pitch</button></div>
     </section>`;
@@ -284,7 +284,7 @@ function auditCard(l, a) {
   if (!fits || l.status === 'do_not_contact') return '';
   if (!a) {
     return `<section class="card audit-status">
-      <div><strong>Online audit</strong><span class="muted small">A short, personal report on their website and social media. Sent as a link they can open.</span></div>
+      <div><strong>Online audit</strong><span class="muted small">A short, personal report on their website and social media. Best sent once they reply.</span></div>
       <button class="btn btn-small btn-primary" data-audit>${icon('audit')}Make audit</button>
     </section>`;
   }

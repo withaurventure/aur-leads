@@ -1,6 +1,7 @@
 // AUR Leads — things you do to a lead: change status, note a call or chat, log to its timeline.
 import { rest, rpc, enc } from './api.js';
 import { STATUS, digits } from './ui.js';
+import { registerLead } from './returnask.js';
 
 export const logEvent = (leadId, type, detail) =>
   rest('lead_events', { method: 'POST', body: { lead_id: leadId, type, detail } }).catch(() => {});
@@ -39,6 +40,7 @@ export async function notePitch(lead, brandName, channel) {
 }
 
 export const waNumber = (lead) => {
+  registerLead(lead);
   const d = digits(lead.whatsapp || lead.phone);
   if (!d) return '';
   return d.length === 10 ? '91' + d : d;
@@ -47,7 +49,7 @@ export const waLink = (lead, text = '') => {
   const n = waNumber(lead);
   return n ? `https://wa.me/${n}${text ? `?text=${encodeURIComponent(text)}` : ''}` : '';
 };
-export const telLink = (lead) => (lead.phone || lead.whatsapp ? `tel:${String(lead.phone || lead.whatsapp).replace(/[^\d+]/g, '')}` : '');
+export const telLink = (lead) => (registerLead(lead), lead.phone || lead.whatsapp ? `tel:${String(lead.phone || lead.whatsapp).replace(/[^\d+]/g, '')}` : '');
 export const mailLink = (lead, subject = '', body = '') =>
   (lead.email ? `mailto:${lead.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}` : '');
 export const webLink = (url) => (url ? (/^https?:\/\//i.test(url) ? url : 'http://' + url) : '');

@@ -177,7 +177,7 @@ export async function renderLeads(ctx, _p, view, alive) {
       <div class="lc-foot">${reachIcons(l)}${brandTags(l.brand)}
         ${selecting ? '' : f.view === 'notfit' ? `<button class="btn btn-small btn-ghost" data-undo="${l.id}">${icon('undo')}Undo</button>`
           : f.view === 'later' ? `<button class="btn btn-small btn-outline" data-now="${l.id}">Work on it now</button>`
-          : `<button class="btn btn-small btn-primary" data-send="${l.id}">${icon('share')}${brand === 'studio' ? 'Audit + offer' : 'Send offer'}</button>`}
+          : `<button class="btn btn-small btn-primary" data-send="${l.id}">${icon('share')}Message</button>`}
       </div></article>`;
   };
 

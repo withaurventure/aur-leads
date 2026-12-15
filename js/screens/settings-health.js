@@ -20,10 +20,17 @@ export function healthParts(h) {
       short: e.state === 'bad' ? (e.error ? 'Last run failed' : `Stopped: last success ${ago(e.last_ok)}`) : e.state === 'warn' ? `Slow: last success ${ago(e.last_ok)}` : e.state === 'none' ? 'Not run yet' : 'Working',
       sub: 'Finds emails, Instagram and website problems',
       detail: `${e.error ? `The last run failed: ${e.error} ` : ''}${num(e.pending)} websites are waiting to be read. Last run read ${num(e.found)}.` },
-    { id: 'mail', name: 'Gmail sender and replies', state: st(m.state),
-      short: m.state === 'bad' ? 'Emails are failing' : m.state === 'warn' ? 'One email failed' : m.state === 'none' ? 'No email sent yet' : 'Working',
-      sub: `${num(m.sent_today)} sent today · ${num(m.replies_7d)} replies this week`,
-      detail: `${m.last_sent ? `Last email sent ${ago(m.last_sent)}.` : 'No email has been sent yet.'}${m.failed_24h ? ` ${m.failed_24h} failed in the last day: ${m.last_error || 'no details'}. Check the MAIL_URL secret and your Gmail script.` : ''}${m.bounced_7d ? ` ${m.bounced_7d} bounced this week.` : ''}` },
+    (() => {
+      const snd = h.senders || [];
+      const nm = (x) => (x.brand === 'studio' ? 'Studio' : x.brand === 'printing' ? 'Printing' : 'Venture');
+      const bad = snd.filter((x) => x.state === 'bad');
+      const off = snd.filter((x) => x.state === 'none');
+      const state = bad.length || (m.state === 'bad') ? 'bad' : off.length === snd.length && snd.length ? 'warn' : off.length || m.state === 'warn' || snd.some((x) => x.state === 'warn') ? 'warn' : m.state === 'none' ? 'warn' : 'ok';
+      return { id: 'mail', go: 'set-senders', name: 'Gmail sending accounts', state,
+        short: bad.length ? `${nm(bad[0])} is set up with the wrong Gmail` : off.length ? `${off.map(nm).join(', ')} not connected` : m.state === 'bad' ? 'Emails are failing' : m.state === 'warn' ? 'One email failed' : 'Working',
+        sub: `${num(m.sent_today)} sent today · ${num(m.replies_7d)} replies this week`,
+        detail: `${snd.map((x) => `${nm(x)} (${x.email}): ${x.state === 'ok' ? `connected, inbox checked ${ago(x.last_check_at)}` : x.state === 'bad' ? `script runs in ${x.verified_email}` : x.state === 'none' ? 'not connected' : (x.last_error || 'connected, not tested or inbox not checked lately')}.`).join(' ')}${m.failed_24h ? ` ${m.failed_24h} failed in the last day: ${m.last_error || 'no details'}.` : ''}${m.bounced_7d ? ` ${m.bounced_7d} bounced this week.` : ''} Fix it in Sending accounts.` };
+    })(),
     { id: 'tenders', name: 'Tender alerts', state: st(t.state),
       short: t.state === 'warn' ? `No tender email for ${ago(t.last_email).replace(' ago', '')}` : t.state === 'none' ? 'Not set up yet' : 'Working',
       sub: `Gmail bridge · ${num(t.open_good)} good tenders open`,
@@ -69,6 +76,7 @@ export async function renderSetHealth(ctx, _p, view, alive) {
           <span class="set-text"><strong>${esc(p.name)}</strong><small>${esc(p.sub)}</small></span>
           <span class="pill ${p.state}">${esc(p.state === 'ok' ? label.ok : p.short.length < 22 ? p.short : label[p.state])}</span></button>
         ${open === p.id ? `<div class="hp-body"><p>${esc(p.detail)}</p>
+          ${p.go ? `<div class="two"><button class="btn btn-small btn-primary" data-goto="${p.go}">${icon('at')}Open Sending accounts</button></div>` : ''}
           ${p.run || p.job ? `<div class="two">${p.run ? `<button class="btn btn-small btn-outline" data-run="${p.run}">${icon('refresh')}Run now</button>` : ''}${p.job ? `<button class="btn btn-small btn-ghost" data-log="${p.job}">${icon('list')}View log</button>` : ''}</div>` : ''}
         </div>` : ''}
       </div>`).join('')}</div>
@@ -76,6 +84,7 @@ export async function renderSetHealth(ctx, _p, view, alive) {
 
   view.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => { ctx.state.healthOpen = open === b.dataset.open ? '' : b.dataset.open; ctx.rerender(); }; });
   view.querySelector('[data-refresh]').onclick = () => ctx.rerender();
+  view.querySelectorAll('[data-goto]').forEach((b) => { b.onclick = () => ctx.go(b.dataset.goto); });
   view.querySelectorAll('[data-run]').forEach((b) => {
     b.onclick = async () => {
       b.disabled = true;

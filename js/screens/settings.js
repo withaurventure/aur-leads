@@ -7,7 +7,7 @@ import { DESK_URL } from '../handoff.js';
 import { pushState } from '../push.js';
 import { healthParts } from './settings-health.js';
 
-export const APP_VERSION = '1.5';
+export const APP_VERSION = '1.6';
 
 export async function renderSettings(ctx, _p, view, alive) {
   view.innerHTML = `<header class="page-head"><button class="icon-btn" data-back aria-label="Back">${icon('back')}</button><div class="page-head-text"><h1>Settings</h1></div></header>${loading()}`;
@@ -29,6 +29,9 @@ export async function renderSettings(ctx, _p, view, alive) {
   const healthLine = !health ? 'Could not check the agent. Run step 16 in Supabase.'
     : bad.length ? `${bad[0].name}: ${bad[0].short}` : warn.length ? `${warn[0].name}: ${warn[0].short}` : 'Everything is running.';
 
+  const snd = health?.senders || [];
+  const sBad = snd.filter((x) => x.state === 'bad' || x.state === 'none').length;
+  const sendLine = snd.length ? snd.map((x) => `${x.brand === 'studio' ? 'Studio' : x.brand === 'printing' ? 'Printing' : 'Venture'}: ${x.state === 'ok' ? 'connected' : x.state === 'bad' ? 'wrong account' : x.state === 'none' ? 'not connected' : 'check'}`).join(' · ') : 'Which Gmail each business sends from';
   const o = cfg.outreach || {};
   const hours = (o.send_hours_ist || [9, 19]).map((h) => hourLabel(h)).join(' to ');
   const cities = (finding?.cities || []).filter((c) => c.active > 0);
@@ -60,6 +63,7 @@ export async function renderSettings(ctx, _p, view, alive) {
       <input id="set-q" type="search" placeholder="Search settings, e.g. quiet hours" autocomplete="off"></label>
 
     ${group('Selling', [
+      row('set-senders', 'at', 'Sending accounts', sendLine, sBad ? `${sBad} not ready` : 'OK', sBad ? 'bad' : 'ok'),
       row('set-outreach', 'share', 'Outreach & offers', `Daily goal ${cfg.dailyGoal} · follow-ups ${(cfg.followupDays || []).length ? 'day ' + cfg.followupDays.join(', ') : 'off'} · ${hours} · starter offers`),
       row('set-brands', 'edit', 'Brands & pitch', 'AUR Studio, AUR Printing Studio: services, contacts, taglines, sender'),
     ])}

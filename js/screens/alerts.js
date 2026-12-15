@@ -6,7 +6,7 @@ import { esc, icon, timeAgo, loading, toast } from '../ui.js';
 const KIND = {
   reply: ['Replies', 'whatsapp', 'Answer'], audit: ['Leads', 'eye', 'Open lead'], followup: ['Follow-ups', 'share', 'Send now'],
   tender: ['Tenders', 'tender', 'View tender'], summary: ['Summary', 'sun', 'Open today’s plan'], problem: ['System', 'warn', 'Check'],
-  bounce: ['System', 'mail', 'Fix contact'], lead: ['Leads', 'star', 'See leads'], goal: ['Summary', 'check', 'Open Home'],
+  bounce: ['System', 'mail', 'Fix contact'], lead: ['Leads', 'star', 'See leads'], goal: ['Summary', 'check', 'Open Today'],
   weekly: ['Summary', 'pulse', 'See results'], test: ['System', 'check', 'OK'], reminder: ['Follow-ups', 'clock', 'Open'],
 };
 const FILTERS = [['all', 'All'], ['reply', 'Replies'], ['followup', 'Follow-ups'], ['tender', 'Tenders'], ['lead', 'Leads'], ['system', 'System']];
@@ -14,11 +14,11 @@ const inFilter = (k, f) => f === 'all' || (f === 'system' ? ['problem', 'bounce'
 
 export function openTarget(ctx, url) {
   if (!url || url === 'home') return ctx.tab('home');
-  if (['tenders', 'leads', 'contacted', 'review'].includes(url)) return ctx.tab(url);
+  if (['leads', 'contacted', 'more'].includes(url)) return ctx.tab(url);
+  if (['tenders', 'review', 'visits'].includes(url)) return ctx.go(url);
   if (url === 'alerts') return ctx.go('alerts');
   if (url === 'health') return ctx.go('set-health');
   if (url.startsWith('lead:')) return ctx.go('lead', { id: url.slice(5) });
-  if (url === 'replies') return ctx.go('replies');
   return ctx.tab('home');
 }
 

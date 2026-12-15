@@ -13,10 +13,12 @@ import { renderContacted } from './screens/contacted.js';
 import { renderAlerts, openTarget } from './screens/alerts.js';
 import { renderTenders } from './screens/tenders.js';
 import { renderReview, renderMerged, renderExcluded, renderRvDupes, renderRvStrange, renderRvContacts, renderRvRules } from './screens/review.js';
-import { renderRun } from './screens/run.js';
-import { renderReplies } from './screens/replies.js';
 import { renderStats, renderResults } from './screens/stats.js';
-import { renderThread, renderToday, renderOutcome } from './screens/conversation.js';
+import { renderThread, renderOutcome } from './screens/conversation.js';
+import { renderVisits } from './screens/visits.js';
+import { renderMore } from './screens/more.js';
+import { renderSetSenders } from './screens/settings-senders.js';
+import { initReturnAsk } from './returnask.js';
 import { renderSettings } from './screens/settings.js';
 import { renderSetOutreach, renderSetBrands, renderSetFinding, renderSetData } from './screens/settings-pages.js';
 import { renderSetAlerts } from './screens/settings-alerts.js';
@@ -29,11 +31,13 @@ const SCREENS = {
   tenders: renderTenders, review: renderReview, merged: renderMerged, excluded: renderExcluded, settings: renderSettings,
   sortmode: renderSortMode, 'set-outreach': renderSetOutreach, 'set-brands': renderSetBrands, 'set-finding': renderSetFinding,
   'set-data': renderSetData, 'set-alerts': renderSetAlerts, 'set-health': renderSetHealth,
-  run: renderRun, replies: renderReplies, stats: renderStats, results: renderResults,
-  thread: renderThread, ctoday: renderToday, outcome: renderOutcome,
+  stats: renderStats, results: renderResults, thread: renderThread, outcome: renderOutcome,
+  visits: renderVisits, more: renderMore, 'set-senders': renderSetSenders,
+  // old screens, now part of Today
+  run: renderHome, replies: renderHome, ctoday: renderHome,
   'rv-dupes': renderRvDupes, 'rv-strange': renderRvStrange, 'rv-contacts': renderRvContacts, 'rv-rules': renderRvRules,
 };
-const TABS = ['home', 'leads', 'contacted', 'tenders', 'review'];
+const TABS = ['home', 'leads', 'contacted', 'more'];
 const AUTO_LOCK_MS = 5 * 60 * 1000;   // locks after 5 minutes in the background
 const UNLOCK_KEY = 'aur-leads-unlocked';
 const markUnlocked = () => { try { sessionStorage.setItem(UNLOCK_KEY, String(Date.now())); } catch { /* ignore */ } };
@@ -86,7 +90,8 @@ async function render() {
   const id = ++renderId;
   const { screen, params } = stack[stack.length - 1];
   saveNav();
-  const tab = TABS.includes(screen) ? screen : ({ lead: 'leads', pitch: 'leads', audit: 'leads', outreach: 'leads', alerts: 'home', merged: 'review', excluded: 'review', settings: 'home', sortmode: 'leads', thread: 'contacted', ctoday: 'contacted', outcome: 'contacted', results: 'contacted' }[screen] || (screen.startsWith('rv-') ? 'review' : 'home'));
+  const tab = TABS.includes(screen) ? screen : ({ lead: 'leads', pitch: 'leads', audit: 'leads', outreach: 'leads', sortmode: 'leads', alerts: 'home', run: 'home', replies: 'home', ctoday: 'home',
+    thread: 'contacted', outcome: 'contacted', results: 'contacted' }[screen] || 'more');
   document.body.classList.remove('dark-screen', 'bulk-open');
   document.querySelectorAll('.tab').forEach((t) => (t.dataset.tab === tab ? t.setAttribute('aria-current', 'page') : t.removeAttribute('aria-current')));
   view.scrollTop = 0;
@@ -167,6 +172,8 @@ document.addEventListener('visibilitychange', async () => {
 });
 setInterval(() => { if (!document.hidden && !document.body.classList.contains('locked')) markUnlocked(); }, 30000);
 window.addEventListener('pagehide', () => { if (!document.body.classList.contains('locked')) markUnlocked(); });
+
+initReturnAsk(ctx);
 
 /* ---------- start ---------- */
 async function start() {

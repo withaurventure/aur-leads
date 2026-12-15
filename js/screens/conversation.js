@@ -1,5 +1,5 @@
 // Contacted, one lead: the whole conversation, suggested replies, Log call, Remind me.
-// Also: Today's follow-ups (what needs your phone today) and How did the call go?
+// Also: How did the call go? (full form, with what they took and notes)
 import { rest, rpc, enc } from '../api.js';
 import { esc, icon, timeAgo, toast, loading, pageHeader, confirmBox } from '../ui.js';
 import { pitchConfig } from '../brands.js';
@@ -7,6 +7,7 @@ import { telLink, waNumber, mailLink, setStatus } from '../leadactions.js';
 import { intentOf, suggestions, isHinglish, hinglish } from '../replyhelp.js';
 import { sendWaFollowup } from '../send.js';
 import { won } from './lead.js';
+import { outreachBrand } from '../outreach.js';
 
 const when = (t) => new Date(t).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
@@ -80,6 +81,7 @@ export async function renderThread(ctx, { id }, view, alive) {
         ${waNumber(l) ? `<button class="btn btn-wa btn-small" data-send-wa>${icon('whatsapp')}WhatsApp</button>` : ''}
         ${l.email ? `<button class="btn btn-outline btn-small" data-send-mail>${icon('mail')}Email</button>` : ''}
       </div>
+      ${outreachBrand(l) === 'studio' && lastReply ? `<button class="btn btn-light btn-small btn-block" data-check>${icon('audit')}Send their free check</button>` : ''}
     </section>
     <div class="action-bar">
       ${telLink(l) ? `<a class="btn btn-outline" href="${esc(telLink(l))}" data-call>${icon('phone')}Call</a>` : ''}
@@ -113,11 +115,11 @@ export async function renderThread(ctx, { id }, view, alive) {
     touch('Answered by email: ' + text.slice(0, 200));
   };
   const fu = view.querySelector('[data-wa-fu]');
-  if (fu) fu.onclick = async () => { try { await sendWaFollowup({ outreach_id: o.id, step: o.wa_pending_step, wa_to: o.wa_to, text: o.steps[o.wa_pending_step].wa }); toast('Follow-up sent'); ctx.rerender(); } catch (e) { toast(e.message); } };
+  if (fu) fu.onclick = async () => { try { await sendWaFollowup({ lead_id: id, name: l.name, outreach_id: o.id, step: o.wa_pending_step, wa_to: o.wa_to, text: o.steps[o.wa_pending_step].wa }); toast('Follow-up sent'); ctx.rerender(); } catch (e) { toast(e.message); } };
   const stop = view.querySelector('[data-stop]');
   if (stop) stop.onclick = async () => { try { await rpc('stop_outreach', { p_id: o.id }); toast('Follow-ups stopped'); ctx.rerender(); } catch (e) { toast(e.message); } };
-  const call = view.querySelector('[data-call]');
-  if (call) call.addEventListener('click', () => { setTimeout(() => ctx.go('outcome', { id }), 800); });
+  const chk = view.querySelector('[data-check]');
+  if (chk) chk.onclick = () => ctx.go('audit', { id });
   view.querySelector('[data-log]').onclick = () => ctx.go('outcome', { id });
   view.querySelector('[data-remind]').onclick = async () => {
     const at = await pickTime(`Remind me about ${l.name}`);
@@ -159,67 +161,13 @@ export function pickTime(title) {
 }
 
 /* ---------- Today's follow-ups ---------- */
-export async function renderToday(ctx, _p, view, alive) {
-  view.innerHTML = pageHeader("Today's follow-ups") + loading();
-  const [t, cfg] = await Promise.all([rpc('contacted_today'), pitchConfig()]);
-  if (!alive()) return;
-  const done = ctx.state.todayDone && ctx.state.todayDone.day === new Date().toDateString() ? ctx.state.todayDone : (ctx.state.todayDone = { day: new Date().toDateString(), ids: {} });
-  const groups = [
-    ['Answer first · replied', (t.answer || []).map((x) => ({ key: 'a' + x.id, ...x, cta: 'Reply', act: 'thread' }))],
-    ['WhatsApp follow-ups · one tap', (t.wa || []).map((x) => ({ key: 'w' + x.outreach_id, ...x, why: `Follow-up ${x.step} of ${x.total}: ${String(x.text || '').slice(0, 70)}…`, cta: 'Send', act: 'wa' }))],
-    ['Call back', (t.callback || []).map((x) => ({ key: 'c' + x.id, ...x, cta: 'Call', act: 'call' }))],
-  ].filter((g) => g[1].length);
-  const all = groups.flatMap((g) => g[1]);
-  const n = all.filter((x) => done.ids[x.key]).length;
-  const left = all.length - n;
-  const hrs = (cfg.outreach?.send_hours_ist || [9, 19]).map((h) => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`).join(' to ');
-
-  view.innerHTML = `${pageHeader("Today's follow-ups")}
-    <section class="card today-head">
-      <span class="ring ring-hot" style="--p:${all.length ? Math.round((n / all.length) * 100) : 100}%;--s:60px" role="img" aria-label="${n} of ${all.length} done"><b>${n}/${all.length}</b></span>
-      <div><strong>${all.length ? (left ? `${left} left, about ${left * 2} minutes` : 'All done for today') : 'Nothing needs your phone today'}</strong>
-        <small class="muted">Emails go out by themselves. These need your phone.</small></div>
-    </section>
-    ${groups.map(([title, items]) => `<h2 class="mini-title">${esc(title)}</h2>${items.map((x) => {
-      const isDone = !!done.ids[x.key];
-      return `<div class="td ${isDone ? 'done' : ''}">
-        <button class="td-main" data-open="${x.id}"><strong>${esc(x.name)}</strong><small>${esc(x.why || '')}</small></button>
-        ${isDone ? `<span class="pill ok">${icon('check', 'inline')}Done</span>`
-          : `<button class="btn btn-small ${x.act === 'wa' ? 'btn-wa' : x.act === 'call' ? 'btn-outline' : 'btn-primary'}" data-act="${x.key}">${esc(x.cta)}</button>
-             <button class="btn btn-small btn-ghost" data-done="${x.key}" aria-label="Mark ${esc(x.name)} done">${icon('check')}</button>`}
-      </div>`;
-    }).join('')}`).join('')}
-    <p class="note-box">Also going out automatically today: ${t.auto_today || 0} email follow-up${t.auto_today === 1 ? '' : 's'}. Emails only go out ${esc(hrs)}.</p>`;
-
-  const mark = async (x) => {
-    done.ids[x.key] = 1;
-    if (x.act !== 'wa') await rpc('touch_lead', { p_id: x.id }).catch(() => {});
-    ctx.rerender();
-  };
-  view.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => ctx.go('thread', { id: b.dataset.open }); });
-  view.querySelectorAll('[data-done]').forEach((b) => { b.onclick = () => mark(all.find((x) => x.key === b.dataset.done)); });
-  view.querySelectorAll('[data-act]').forEach((b) => {
-    b.onclick = async () => {
-      const x = all.find((y) => y.key === b.dataset.act);
-      if (x.act === 'thread') { ctx.go('thread', { id: x.id }); return; }
-      if (x.act === 'wa') {
-        try { await sendWaFollowup(x); toast('Recorded. Tap Send in WhatsApp.'); await mark(x); } catch (e) { toast(e.message); }
-        return;
-      }
-      if (x.phone) location.href = `tel:${String(x.phone).replace(/[^\d+]/g, '')}`;
-      await rpc('touch_lead', { p_id: x.id }).catch(() => {});
-      done.ids[x.key] = 1;
-      setTimeout(() => ctx.go('outcome', { id: x.id }), 700);
-    };
-  });
-}
-
 /* ---------- How did the call go? ---------- */
 const OUTCOMES = [
   ['meet', 'Interested', 'Wants a meeting', 'Stage moves to Talking. A reminder is set for the meeting.', true],
   ['cb', 'Call back', 'Busy, try later', 'Stays in Replied. You get a phone alert at the time you pick.', true],
   ['prop', 'Send proposal', 'Asked for details', 'Stage moves to Proposal sent. A nudge is set for 2 days later.', false],
   ['won', 'Won', 'Said yes', 'Stage moves to Won and the lead is added to AUR Desk as a client.', false],
+  ['na', 'No answer', 'Did not pick up', 'Nothing changes. Follow-ups keep going. Pick a time to try again.', true],
   ['no', 'Not interested', 'Said no for now', 'Moves to Lost. Comes back to Future prospects after 90 days quiet.', false],
   ['bad', 'Wrong number', 'Or switched off', 'The number is removed so it is never called or messaged again. Email and Instagram stay.', false],
 ];

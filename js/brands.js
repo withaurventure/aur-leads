@@ -16,6 +16,13 @@ export const BRANDS = {
   },
 };
 
+// The three Gmail accounts emails are sent from (Settings → Sending accounts)
+export const SEND_AS = {
+  studio: { label: 'AUR Studio', email: 'withaurstudio@gmail.com' },
+  printing: { label: 'AUR Printing Studio', email: 'withaurprintingstudio@gmail.com' },
+  venture: { label: 'AUR Venture', email: 'withaurventure@gmail.com' },
+};
+
 const DEFAULTS = {
   studio: {
     name: 'AUR Studio', tagline: 'Credible by Design.',
@@ -55,9 +62,18 @@ let cached = null;
 export async function pitchConfig(force = false) {
   if (cached && !force) return cached;
   try {
-    const rows = await rest('settings?key=in.(pitch_config,outreach)&select=key,value');
+    const [rows, snd] = await Promise.all([
+      rest('settings?key=in.(pitch_config,outreach)&select=key,value'),
+      rest('senders?select=brand,email,from_name,signature,mail_url,verified_email').catch(() => []),
+    ]);
     const v = rows.find((r) => r.key === 'pitch_config')?.value || {};
     const o = rows.find((r) => r.key === 'outreach')?.value || {};
+    const senders = {};
+    for (const [k, d] of Object.entries(SEND_AS)) {
+      const x = snd.find((r) => r.brand === k) || {};
+      senders[k] = { ...d, email: x.email || d.email, from_name: x.from_name || `${v.sender || DEFAULTS.sender} · ${d.label}`, signature: x.signature || '',
+        connected: !!x.mail_url, wrong: !!(x.verified_email && x.email && x.verified_email.toLowerCase() !== x.email.toLowerCase()) };
+    }
     cached = {
       studio: { ...DEFAULTS.studio, ...(v.studio || {}), starter: { ...DEFAULTS.studio.starter, ...(v.studio?.starter || {}) } },
       printing: { ...DEFAULTS.printing, ...(v.printing || {}), starter: { ...DEFAULTS.printing.starter, ...(v.printing?.starter || {}) } },
@@ -66,16 +82,17 @@ export async function pitchConfig(force = false) {
       confirmSend: v.confirmSend !== false,
       // from settings → outreach (saved in Settings → Outreach & offers)
       followupDays: Array.isArray(o.followup_days) ? o.followup_days.map(Number) : [3, 7],
-      outreach: { daily_email_cap: 40, send_hours_ist: [9, 19], skip_sundays: true, ...o },
+      outreach: { daily_email_cap: 15, send_hours_ist: [9, 19], skip_sundays: true, ...o },
+      senders,
     };
   } catch {
-    cached = cached || structuredClone(DEFAULTS);
+    cached = cached || { ...structuredClone(DEFAULTS), senders: structuredClone(SEND_AS), followupDays: [3, 7], outreach: { daily_email_cap: 15, send_hours_ist: [9, 19] } };
   }
   return cached;
 }
 
 export async function savePitchConfig(full) {
-  const { followupDays, outreach, ...cfg } = full;     // those two live in settings → outreach
+  const { followupDays, outreach, senders, ...cfg } = full;     // those live in settings → outreach and the senders table
   const rows = await rest('settings?key=eq.pitch_config&select=key');
   if (rows.length) await rest('settings?key=eq.pitch_config', { method: 'PATCH', body: { value: cfg } });
   else await rest('settings', { method: 'POST', body: { key: 'pitch_config', value: cfg } });

@@ -35,23 +35,17 @@ function rowParts(l) {
 export async function renderContacted(ctx, _p, view, alive) {
   const f = (ctx.state.contacted ||= { stage: '', q: '' });
   view.innerHTML = loading();
-  const [sum, today] = await Promise.all([rpc('contacted_summary'), rpc('contacted_today').catch(() => ({}))]);
+  const sum = await rpc('contacted_summary');
   if (!alive()) return;
   const counts = sum.stages || {};
   if (!f.stage) f.stage = counts.replied ? 'replied' : 'waiting';
   const st = STAGES.find((s) => s[0] === f.stage) || STAGES[0];
-  const todo = { a: (today.answer || []).length, w: (today.wa || []).length, c: (today.callback || []).length };
-  const todoN = todo.a + todo.w + todo.c;
   const rate = sum.month_sent ? Math.round((100 * sum.month_replied) / sum.month_sent) : 0;
 
   view.innerHTML = `
-    <header class="page-head plain"><div class="page-head-text"><h1>Contacted</h1>
+    <header class="page-head plain"><div class="page-head-text"><h1>Pipeline</h1>
       <small>${num(sum.in_progress)} in progress${sum.month_sent ? ` · ${rate}% reply rate this month` : ''}</small></div>
       <button class="icon-btn" data-results aria-label="What's working">${icon('pulse')}</button></header>
-    ${todoN ? `<button class="todo-banner" data-today>
-      <span class="tb-n">${todoN}</span>
-      <span class="set-text"><strong>${todoN} thing${todoN === 1 ? '' : 's'} need${todoN === 1 ? 's' : ''} you today</strong>
-        <small>${[todo.a && `${todo.a} repl${todo.a === 1 ? 'y' : 'ies'}`, todo.w && `${todo.w} WhatsApp follow-up${todo.w === 1 ? '' : 's'}`, todo.c && `${todo.c} call${todo.c === 1 ? '' : 's'} back`].filter(Boolean).join(' · ')}</small></span>${icon('right', 'chev')}</button>` : ''}
     <form class="search" role="search" id="c-search">${icon('search')}
       <label class="sr-only" for="cq">Search contacted leads</label>
       <input id="cq" type="search" placeholder="Search name, phone, city" value="${esc(f.q)}" enterkeyhint="search" autocomplete="off"></form>
@@ -94,7 +88,6 @@ export async function renderContacted(ctx, _p, view, alive) {
     box.querySelectorAll('[data-lead]').forEach((el) => { el.onclick = () => ctx.go('thread', { id: el.dataset.lead }); });
   }
   view.querySelectorAll('[data-stage]').forEach((b) => { b.onclick = () => { f.stage = b.dataset.stage; ctx.rerender(); }; });
-  const tb = view.querySelector('[data-today]'); if (tb) tb.onclick = () => ctx.go('ctoday');
   view.querySelector('[data-results]').onclick = () => ctx.go('results');
   let timer;
   view.querySelector('#cq').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => { f.q = e.target.value; offset = 0; load(); }, 350); };
