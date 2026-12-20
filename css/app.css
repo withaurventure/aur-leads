@@ -947,7 +947,7 @@ body.dark-screen .view { background: var(--ink); }
   body.printing #print-area { display: block; }
   .ps-page { width: 210mm; min-height: 296mm; padding: 16mm 16mm 14mm; page-break-after: always; break-after: page; display: flex; flex-direction: column; font: 11.5pt/1.45 var(--body); color: #1d2321; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .ps-head { display: flex; align-items: center; gap: 12px; border-bottom: 3px solid var(--brand); padding-bottom: 10px; margin-bottom: 14px; }
-  .ps-head img { height: 44px; width: auto; }
+  .ps-head img { height: 48px; width: auto; max-width: 62%; }
   .ps-head div { flex: 1; display: flex; flex-direction: column; } .ps-head b { font: 700 15pt var(--head); color: var(--dark); } .ps-head span, .ps-head small { color: #56655F; font-size: 10pt; }
   .ps-page h2 { font: 700 18pt/1.2 var(--head); color: var(--dark); margin: 4px 0 6px; }
   .ps-page h3 { font: 700 12pt var(--head); color: var(--dark); margin: 14px 0 6px; }

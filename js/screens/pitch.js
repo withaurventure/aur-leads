@@ -35,7 +35,7 @@ export async function renderPitch(ctx, { id }, view, alive) {
       </div>
 
       <div class="pitch-brand" style="--b:${B.primary};--bs:${B.soft}">
-        <img src="${B.logo}" alt="${esc(b.name)} logo" width="56" height="56">
+        <img src="${B.mark}" alt="${esc(b.name)} logo" width="56" height="56">
         <div><strong>${esc(b.name)}</strong><small>${esc([b.whatsapp, b.email || 'no email yet'].filter(Boolean).join(' · '))}</small></div>
       </div>
 

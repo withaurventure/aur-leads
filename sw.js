@@ -1,6 +1,6 @@
 // AUR Leads — service worker: the app opens instantly and works without internet
 // (lead data still needs internet). Bump VERSION whenever you upload new files.
-const VERSION = 'aur-leads-v16';
+const VERSION = 'aur-leads-v161';
 const FILES = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/config.js', 'js/api.js', 'js/store.js', 'js/ui.js', 'js/brands.js',
@@ -9,7 +9,7 @@ const FILES = [
   'js/screens/tenders.js', 'js/screens/audit.js', 'js/screens/outreach.js', 'js/screens/contacted.js', 'js/screens/alerts.js', 'js/screens/review.js', 'js/screens/settings.js', 'js/screens/settings-pages.js', 'js/screens/settings-alerts.js', 'js/screens/settings-health.js', 'js/screens/sortmode.js', 'js/screens/visits.js', 'js/screens/more.js', 'js/screens/settings-senders.js', 'js/screens/stats.js', 'js/screens/conversation.js',
   'vendor/jspdf.umd.min.js',
   'fonts/Montserrat-Regular.ttf', 'fonts/Montserrat-SemiBold.ttf', 'fonts/Montserrat-Bold.ttf',
-  'logos/aur-studio.png', 'logos/aur-printing-studio.png',
+  'logos/aur-studio-horizontal.png', 'logos/aur-studio-symbol.png', 'logos/aur-printing-studio-horizontal.png', 'logos/aur-printing-studio-symbol.png',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 

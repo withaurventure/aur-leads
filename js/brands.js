@@ -5,14 +5,17 @@ import { rest } from './api.js';
 export const BRANDS = {
   studio: {
     id: 'studio',
-    logo: 'logos/aur-studio.png',
-    // colours read from your logo files
-    primary: '#7C5BB3', dark: '#2C2B6E', soft: '#ECEAF5', accent: '#383495',
+    logo: 'logos/aur-studio-horizontal.png',   // full logo (symbol + name): printed sheets and PDFs
+    mark: 'logos/aur-studio-symbol.png',        // symbol only: small square spots in the app
+    // colours from the AUR Studio brand kit (Dec 2026)
+    primary: '#7C5BB3', dark: '#2E2C77', soft: '#F1EDF8', accent: '#3D3A9A',
   },
   printing: {
     id: 'printing',
-    logo: 'logos/aur-printing-studio.png',
-    primary: '#344B9B', dark: '#1F3373', soft: '#E6ECFF', accent: '#5395D1',
+    logo: 'logos/aur-printing-studio-horizontal.png',
+    mark: 'logos/aur-printing-studio-symbol.png',
+    // colours from the AUR Printing Studio brand kit (Dec 2026)
+    primary: '#1F4FBF', dark: '#14213D', soft: '#EAF0FC', accent: '#E63329',
   },
 };
 

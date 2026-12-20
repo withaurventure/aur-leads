@@ -7,7 +7,7 @@ import { DESK_URL } from '../handoff.js';
 import { pushState } from '../push.js';
 import { healthParts } from './settings-health.js';
 
-export const APP_VERSION = '1.6';
+export const APP_VERSION = '1.6.1';
 
 export async function renderSettings(ctx, _p, view, alive) {
   view.innerHTML = `<header class="page-head"><button class="icon-btn" data-back aria-label="Back">${icon('back')}</button><div class="page-head-text"><h1>Settings</h1></div></header>${loading()}`;

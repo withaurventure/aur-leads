@@ -30,7 +30,7 @@ async function fileToBase64(url) {
 }
 
 // Logo → small JPEG on white (keeps the PDF light enough for WhatsApp)
-async function loadImage(url, maxPx = 360) {
+async function loadImage(url, maxPx = 900) {
   const blob = await (await fetch(url)).blob();
   const src = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
   const img = await new Promise((r, j) => { const i = new Image(); i.onload = () => r(i); i.onerror = j; i.src = src; });
@@ -99,9 +99,9 @@ export async function buildPitchPdf(pitch) {
   let logoH = 0;
   try {
     const logo = await loadImage(B.logo);
-    const box = 34, ratio = logo.w / logo.h;
-    const w = ratio >= 1 ? box : box * ratio, h = ratio >= 1 ? box / ratio : box;
-    pdf.addImage(logo.dataUrl, 'JPEG', L - 2, y - 4, w, h);
+    const ratio = logo.w / logo.h;
+    const h = Math.min(18, 60 / ratio), w = h * ratio;
+    pdf.addImage(logo.dataUrl, 'JPEG', L, y - 4, w, h);
     logoH = h;
   } catch { /* logo is optional */ }
   font('bold', 9, PRIMARY); pdf.text('PROPOSAL', R, y + 2, { align: 'right', charSpace: 0.8 });
@@ -215,9 +215,9 @@ export async function buildAuditPdf(audit, cfg) {
   let logoH = 0;
   try {
     const logo = await loadImage(B.logo);
-    const box = 30, ratio = logo.w / logo.h;
-    const w = ratio >= 1 ? box : box * ratio, h = ratio >= 1 ? box / ratio : box;
-    pdf.addImage(logo.dataUrl, 'JPEG', L - 2, y - 4, w, h); logoH = h;
+    const ratio = logo.w / logo.h;
+    const h = Math.min(16, 54 / ratio), w = h * ratio;
+    pdf.addImage(logo.dataUrl, 'JPEG', L, y - 4, w, h); logoH = h;
   } catch { /* optional */ }
   font('bold', 9, PRIMARY); pdf.text('ONLINE PRESENCE AUDIT', R, y + 2, { align: 'right', charSpace: 0.8 });
   font('regular', 9, SLATE); pdf.text(`Checked on ${when}`, R, y + 7.5, { align: 'right' });

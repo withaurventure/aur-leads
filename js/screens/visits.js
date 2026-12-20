@@ -218,7 +218,7 @@ function sheet(l, cfg) {
       <p class="ps-items"><b>What we usually print for you:</b> ${esc(printItems(l))}.</p>`;
   }
   return `<section class="ps-page" style="--brand:${look.primary};--dark:${look.dark};--soft:${look.soft}">
-    <header class="ps-head"><img src="${look.logo}" alt=""><div><b>${esc(b.name)}</b><span>${esc(b.tagline || '')}</span></div><small>${esc(date)}</small></header>
+    <header class="ps-head"><img src="${look.logo}" alt="${esc(b.name)}"><div><span>${esc(b.tagline || '')}</span></div><small>${esc(date)}</small></header>
     ${body}
     <h3>What we do</h3>
     <ul class="ps-svc">${services.map((x) => `<li><b>${esc(x.title)}</b>${x.text ? `<span>${esc(x.text)}</span>` : ''}</li>`).join('')}</ul>
